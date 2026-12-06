@@ -19,12 +19,13 @@ import { fetchCollections, saveOrder, saveVolumes } from "../data/collections";
 import { collectionTotal, formatPrice } from "../lib/prices";
 import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
 import CollectionModal from "../components/CollectionModal";
+import FeedbackModal from "../components/FeedbackModal";
 import SortSelector from "../components/SortSelector";
 
 const GRID = "grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4 w-full max-w-7xl";
 
 export default function Home() {
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const uid = user.uid;
   const [collections, setCollections] = useState([]);
   const [status, setStatus] = useState("loading"); // loading | ready | error
@@ -32,6 +33,7 @@ export default function Home() {
   const [sortOrder, setSortOrder] = useState("alphabetical");
   const [orderAsc, setOrderAsc] = useState(true);
   const [isEditingOrder, setIsEditingOrder] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -114,6 +116,13 @@ export default function Home() {
           <p className="text-center text-xs text-gray-500 mb-4">
             {user.email} ·{" "}
             <button className="hover:text-gray-300 underline" onClick={() => load(true)}>Sincronizar</button> ·{" "}
+            <button className="hover:text-gray-300 underline" onClick={() => setShowFeedback(true)}>Avisar um problema</button> ·{" "}
+            <Link className="hover:text-gray-300 underline" to="/conta">Minha conta</Link> ·{" "}
+            {isAdmin && (
+              <>
+                <Link className="hover:text-gray-300 underline" to="/admin">Administração</Link> ·{" "}
+              </>
+            )}
             <button className="hover:text-gray-300 underline" onClick={logout}>Sair</button>
           </p>
 
@@ -169,6 +178,8 @@ export default function Home() {
           </div>
         )}
       </div>
+
+      {showFeedback && <FeedbackModal onClose={() => setShowFeedback(false)} />}
 
       {selected && (
         <CollectionModal

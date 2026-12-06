@@ -3,6 +3,38 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Perfil: criado pelo próprio usuário no primeiro acesso; só o admin altera ou lista.
+    match /users/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'status'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'active';
+      allow update: if isAdmin();
+      allow delete: if request.auth != null && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Feedback: o usuário envia e pode ler e excluir os próprios; o admin lê, marca e exclui todos.
+    match /feedback/{id} {
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'message', 'createdAt', 'read'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.read == false;
+      allow read, delete: if request.auth != null && (isAdmin() || resource.data.uid == request.auth.uid);
+      allow update: if isAdmin();
+    }
+
     // Biblioteca de cada usuário: só o próprio dono lê e grava.
     match /users/{uid}/library/{itemId} {
       allow read, write: if request.auth != null && request.auth.uid == uid;

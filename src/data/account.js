@@ -1,0 +1,62 @@
+// Direitos do titular (LGPD): exportar e excluir os próprios dados.
+import {
+  EmailAuthProvider,
+  deleteUser,
+  reauthenticateWithCredential,
+} from "firebase/auth";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import { db } from "../firebase";
+
+const iso = (ts) => (ts?.toDate ? ts.toDate().toISOString() : null);
+
+/** Tudo o que o serviço guarda sobre o usuário, em um objeto pronto para virar JSON. */
+export async function exportMyData(user) {
+  const [profile, library, feedback] = await Promise.all([
+    getDoc(doc(db, "users", user.uid)),
+    getDocs(collection(db, "users", user.uid, "library")),
+    getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
+  ]);
+  const profileData = profile.exists() ? profile.data() : null;
+  return {
+    exportedAt: new Date().toISOString(),
+    email: user.email,
+    profile: profileData && { ...profileData, createdAt: iso(profileData.createdAt) },
+    library: Object.fromEntries(library.docs.map((d) => [d.id, d.data()])),
+    feedback: feedback.docs.map((d) => {
+      const { createdAt, ...rest } = d.data();
+      return { id: d.id, ...rest, createdAt: iso(createdAt) };
+    }),
+  };
+}
+
+async function deleteAll(refs) {
+  for (let i = 0; i < refs.length; i += 400) {
+    const batch = writeBatch(db);
+    refs.slice(i, i + 400).forEach((ref) => batch.delete(ref));
+    await batch.commit();
+  }
+}
+
+/**
+ * Exclui biblioteca, feedback, perfil e a conta de login. Pede a senha de novo
+ * (o Firebase exige login recente para apagar a conta).
+ */
+export async function deleteMyAccount(user, password) {
+  await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+  const [library, feedback] = await Promise.all([
+    getDocs(collection(db, "users", user.uid, "library")),
+    getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
+  ]);
+  await deleteAll([...library.docs, ...feedback.docs].map((d) => d.ref));
+  await deleteDoc(doc(db, "users", user.uid));
+  await deleteUser(user);
+}
