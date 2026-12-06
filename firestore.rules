@@ -1,0 +1,23 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Biblioteca de cada usuário: só o próprio dono lê e grava.
+    match /users/{uid}/library/{itemId} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Quem tem documento aqui é administrador. O usuário só consegue consultar o
+    // próprio; criar ou alterar é feito somente pelo console do Firebase.
+    match /admins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // TEMPORÁRIO: mantém o site antigo (branch main) funcionando, somente leitura.
+    // Remover quando a nova versão for para a main.
+    match /collections/{id} {
+      allow read: if true;
+    }
+  }
+}

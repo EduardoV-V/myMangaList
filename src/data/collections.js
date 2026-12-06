@@ -1,10 +1,13 @@
-// Único ponto de acesso ao Firestore para as coleções.
+// Único ponto de acesso ao Firestore para as coleções do usuário.
+// Caminho: users/{uid}/library/{id}. As regras só deixam o próprio dono acessar.
 import {
   collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   getDocs,
+  getDocsFromCache,
   setDoc,
   updateDoc,
   writeBatch,
@@ -12,7 +15,10 @@ import {
 import { db } from "../firebase";
 import { slugify, toNumber } from "../lib/prices";
 
-const NAME = "collections";
+const SYNC_INTERVAL_MS = 15 * 60 * 1000;
+
+const libraryRef = (uid) => collection(db, "users", uid, "library");
+const itemRef = (uid, id) => doc(db, "users", uid, "library", id);
 
 /** Padroniza um documento lido do banco. */
 export function normalizeCollection(id, data) {
@@ -24,35 +30,71 @@ export function normalizeCollection(id, data) {
   return { ...data, id, coverPrice: toNumber(data.coverPrice), volumes };
 }
 
-export async function fetchCollections() {
-  const snap = await getDocs(collection(db, NAME));
+const syncKey = (uid) => `mml:lastSync:${uid}`;
+const readLastSync = (uid) => {
+  try {
+    return Number(localStorage.getItem(syncKey(uid))) || 0;
+  } catch {
+    return 0;
+  }
+};
+const writeLastSync = (uid) => {
+  try {
+    localStorage.setItem(syncKey(uid), String(Date.now()));
+  } catch {
+    /* sem localStorage: apenas sincroniza de novo na próxima abertura */
+  }
+};
+
+/**
+ * Lê a biblioteca. Usa o cache local e só consulta o servidor se a última
+ * sincronização tem mais de 15 minutos ou se `force` for verdadeiro.
+ * Recarregar a página várias vezes não gera leituras no servidor.
+ */
+export async function fetchCollections(uid, { force = false } = {}) {
+  if (!force && Date.now() - readLastSync(uid) < SYNC_INTERVAL_MS) {
+    try {
+      const cached = await getDocsFromCache(libraryRef(uid));
+      if (!cached.empty) return cached.docs.map((d) => normalizeCollection(d.id, d.data()));
+    } catch {
+      /* cache indisponível: segue para o servidor */
+    }
+  }
+  const snap = await getDocs(libraryRef(uid));
+  writeLastSync(uid);
   return snap.docs.map((d) => normalizeCollection(d.id, d.data()));
 }
 
-export async function fetchCollection(id) {
-  const snap = await getDoc(doc(db, NAME, id));
+export async function fetchCollection(uid, id) {
+  try {
+    const cached = await getDocFromCache(itemRef(uid, id));
+    if (cached.exists()) return normalizeCollection(cached.id, cached.data());
+  } catch {
+    /* não está no cache */
+  }
+  const snap = await getDoc(itemRef(uid, id));
   return snap.exists() ? normalizeCollection(snap.id, snap.data()) : null;
 }
 
 /** Cria a coleção sem sobrescrever outra de mesmo nome (acrescenta -2, -3...). */
-export async function createCollection(data) {
+export async function createCollection(uid, data) {
   const base = slugify(data.title);
   if (!base) throw new Error("O nome precisa ter ao menos uma letra ou número.");
   let id = base;
-  for (let n = 2; (await getDoc(doc(db, NAME, id))).exists(); n++) id = `${base}-${n}`;
-  await setDoc(doc(db, NAME, id), data);
+  for (let n = 2; (await getDoc(itemRef(uid, id))).exists(); n++) id = `${base}-${n}`;
+  await setDoc(itemRef(uid, id), data);
   return id;
 }
 
-export const updateCollection = (id, data) => updateDoc(doc(db, NAME, id), data);
+export const updateCollection = (uid, id, data) => updateDoc(itemRef(uid, id), data);
 
-export const saveVolumes = (id, volumes) => updateDoc(doc(db, NAME, id), { volumes });
+export const saveVolumes = (uid, id, volumes) => updateDoc(itemRef(uid, id), { volumes });
 
-export const removeCollection = (id) => deleteDoc(doc(db, NAME, id));
+export const removeCollection = (uid, id) => deleteDoc(itemRef(uid, id));
 
 /** Grava a posição de cada coleção em um único lote. */
-export async function saveOrder(collections) {
+export async function saveOrder(uid, collections) {
   const batch = writeBatch(db);
-  collections.forEach((c, index) => batch.update(doc(db, NAME, c.id), { customOrder: index }));
+  collections.forEach((c, index) => batch.update(itemRef(uid, c.id), { customOrder: index }));
   await batch.commit();
 }

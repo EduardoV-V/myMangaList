@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext";
 import {
   createCollection,
   fetchCollection,
@@ -15,6 +16,8 @@ const newVolume = (id) => ({ id, title: "", coverUrl: "", owned: false, pricePai
 
 export default function CollectionForm() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const uid = user.uid;
   const navigate = useNavigate();
 
   const [collectionType, setCollectionType] = useState("multi");
@@ -30,7 +33,7 @@ export default function CollectionForm() {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
-    fetchCollection(id)
+    fetchCollection(uid, id)
       .then((data) => {
         if (cancelled || !data) return;
         setFormData({
@@ -45,7 +48,7 @@ export default function CollectionForm() {
     return () => {
       cancelled = true;
     };
-  }, [id]);
+  }, [id, uid]);
 
   /* ------------------ handlers ------------------ */
   const handleInputChange = (e) => {
@@ -115,8 +118,8 @@ export default function CollectionForm() {
 
     setSaving(true);
     try {
-      if (id) await updateCollection(id, data);
-      else await createCollection(data);
+      if (id) await updateCollection(uid, id, data);
+      else await createCollection(uid, data);
       navigate("/");
     } catch (error) {
       console.error("Erro ao salvar coleção: ", error);
@@ -128,7 +131,7 @@ export default function CollectionForm() {
   const deleteCollection = async () => {
     if (!window.confirm("Tem certeza que deseja excluir esta coleção?")) return;
     try {
-      await removeCollection(id);
+      await removeCollection(uid, id);
       navigate("/");
     } catch (error) {
       console.error("Erro ao excluir coleção: ", error);

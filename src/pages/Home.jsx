@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   DndContext,
@@ -14,6 +14,7 @@ import {
   rectSortingStrategy,
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
+import { useAuth } from "../auth/AuthContext";
 import { fetchCollections, saveOrder, saveVolumes } from "../data/collections";
 import { collectionTotal, formatPrice } from "../lib/prices";
 import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
@@ -23,6 +24,8 @@ import SortSelector from "../components/SortSelector";
 const GRID = "grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4 w-full max-w-7xl";
 
 export default function Home() {
+  const { user, logout } = useAuth();
+  const uid = user.uid;
   const [collections, setCollections] = useState([]);
   const [status, setStatus] = useState("loading"); // loading | ready | error
   const [selectedId, setSelectedId] = useState(null);
@@ -35,23 +38,24 @@ export default function Home() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // Uma única leitura; ordenar não vai ao banco.
-  useEffect(() => {
-    let cancelled = false;
-    fetchCollections()
-      .then((data) => {
-        if (cancelled) return;
-        setCollections(data);
+  // Lê do cache local; só vai ao servidor se a última sincronização for antiga.
+  const load = useCallback(
+    async (force = false) => {
+      setStatus("loading");
+      try {
+        setCollections(await fetchCollections(uid, { force }));
         setStatus("ready");
-      })
-      .catch((error) => {
+      } catch (error) {
         console.error("Erro ao carregar coleções:", error);
-        if (!cancelled) setStatus("error");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+        setStatus("error");
+      }
+    },
+    [uid]
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const displayed = useMemo(() => {
     const list = [...collections];
@@ -80,7 +84,7 @@ export default function Home() {
     const target = collections.find((c) => c.id === colId);
     const volumes = target.volumes.map((v) => (v.id === volId ? { ...v, owned: !v.owned } : v));
     try {
-      await saveVolumes(colId, volumes);
+      await saveVolumes(uid, colId, volumes);
       setCollections((prev) => prev.map((c) => (c.id === colId ? { ...c, volumes } : c)));
     } catch (error) {
       console.error("Erro ao salvar volume:", error);
@@ -90,7 +94,7 @@ export default function Home() {
 
   const saveCustomOrder = async () => {
     try {
-      await saveOrder(displayed);
+      await saveOrder(uid, displayed);
     } catch (error) {
       console.error("Erro ao salvar ordem personalizada:", error);
       alert("Não foi possível salvar a ordem.");
@@ -105,6 +109,12 @@ export default function Home() {
 
           <p className="text-center text-lg text-gray-300 mb-4">
             Total investido: R$ {formatPrice(totalSpent)}
+          </p>
+
+          <p className="text-center text-xs text-gray-500 mb-4">
+            {user.email} ·{" "}
+            <button className="hover:text-gray-300 underline" onClick={() => load(true)}>Sincronizar</button> ·{" "}
+            <button className="hover:text-gray-300 underline" onClick={logout}>Sair</button>
           </p>
 
           <div className="flex gap-4 mb-6 justify-center">
