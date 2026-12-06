@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  rectSortingStrategy,
+  sortableKeyboardCoordinates,
+} from "@dnd-kit/sortable";
+import { fetchCollections, saveOrder, saveVolumes } from "../data/collections";
+import { collectionTotal, formatPrice } from "../lib/prices";
+import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
+import CollectionModal from "../components/CollectionModal";
+import SortSelector from "../components/SortSelector";
+
+const GRID = "grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4 w-full max-w-7xl";
+
+export default function Home() {
+  const [collections, setCollections] = useState([]);
+  const [status, setStatus] = useState("loading"); // loading | ready | error
+  const [selectedId, setSelectedId] = useState(null);
+  const [sortOrder, setSortOrder] = useState("alphabetical");
+  const [orderAsc, setOrderAsc] = useState(true);
+  const [isEditingOrder, setIsEditingOrder] = useState(false);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  // Uma única leitura; ordenar não vai ao banco.
+  useEffect(() => {
+    let cancelled = false;
+    fetchCollections()
+      .then((data) => {
+        if (cancelled) return;
+        setCollections(data);
+        setStatus("ready");
+      })
+      .catch((error) => {
+        console.error("Erro ao carregar coleções:", error);
+        if (!cancelled) setStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const displayed = useMemo(() => {
+    const list = [...collections];
+    if (sortOrder === "alphabetical") {
+      list.sort((a, b) => a.title.localeCompare(b.title, "pt-BR") * (orderAsc ? 1 : -1));
+    } else {
+      // Sem posição salva vai para o fim, em ordem alfabética.
+      const pos = (c) => c.customOrder ?? Infinity;
+      list.sort((a, b) => pos(a) - pos(b) || a.title.localeCompare(b.title, "pt-BR"));
+    }
+    return list;
+  }, [collections, sortOrder, orderAsc]);
+
+  const selected = collections.find((c) => c.id === selectedId) ?? null;
+  const totalSpent = collections.reduce((sum, c) => sum + collectionTotal(c), 0);
+
+  const handleDragEnd = ({ active, over }) => {
+    if (!over || active.id === over.id) return;
+    const from = displayed.findIndex((c) => c.id === active.id);
+    const to = displayed.findIndex((c) => c.id === over.id);
+    const moved = arrayMove(displayed, from, to).map((c, index) => ({ ...c, customOrder: index }));
+    setCollections(moved);
+  };
+
+  const toggleOwned = async (colId, volId) => {
+    const target = collections.find((c) => c.id === colId);
+    const volumes = target.volumes.map((v) => (v.id === volId ? { ...v, owned: !v.owned } : v));
+    try {
+      await saveVolumes(colId, volumes);
+      setCollections((prev) => prev.map((c) => (c.id === colId ? { ...c, volumes } : c)));
+    } catch (error) {
+      console.error("Erro ao salvar volume:", error);
+      alert("Não foi possível salvar. Tente novamente.");
+    }
+  };
+
+  const saveCustomOrder = async () => {
+    try {
+      await saveOrder(displayed);
+    } catch (error) {
+      console.error("Erro ao salvar ordem personalizada:", error);
+      alert("Não foi possível salvar a ordem.");
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-gray-900 text-gray-100 w-full">
+      <div className="w-full flex flex-col items-center px-4">
+        <div className="max-w-7xl w-full">
+          <h1 className="text-4xl font-bold text-center mb-2 text-blue-400">MyMangaList</h1>
+
+          <p className="text-center text-lg text-gray-300 mb-4">
+            Total investido: R$ {formatPrice(totalSpent)}
+          </p>
+
+          <div className="flex gap-4 mb-6 justify-center">
+            <Link
+              to="/add-collection"
+              className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-lg text-lg transition-colors shadow-lg"
+            >
+              Adicionar Coleção
+            </Link>
+          </div>
+
+          <SortSelector
+            sortOrder={sortOrder}
+            setSortOrder={setSortOrder}
+            isEditingOrder={isEditingOrder}
+            setIsEditingOrder={setIsEditingOrder}
+            onSaveOrder={saveCustomOrder}
+            orderAsc={orderAsc}
+            setOrderAsc={setOrderAsc}
+          />
+        </div>
+      </div>
+
+      <div className="w-full px-4 py-8 flex justify-center">
+        {status !== "ready" ? (
+          <h2 className="text-xl text-gray-400 py-12">
+            {status === "loading" ? "Carregando..." : "Não foi possível carregar as coleções."}
+          </h2>
+        ) : displayed.length === 0 ? (
+          <h2 className="text-xl text-gray-400 py-12">Nenhuma coleção encontrada</h2>
+        ) : sortOrder === "custom" && isEditingOrder ? (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+            <SortableContext items={displayed.map((c) => c.id)} strategy={rectSortingStrategy}>
+              <div className={GRID}>
+                {displayed.map((c) => (
+                  <SortableCollectionCard key={c.id} collection={c} />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        ) : (
+          <div className={GRID}>
+            {displayed.map((c) => (
+              <CollectionCard key={c.id} collection={c} onOpen={(col) => setSelectedId(col.id)} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {selected && (
+        <CollectionModal
+          collection={selected}
+          onClose={() => setSelectedId(null)}
+          onToggleOwned={toggleOwned}
+        />
+      )}
+    </div>
+  );
+}

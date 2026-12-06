@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Dados locais e credenciais (nunca versionar)
+export.json
+.env*
+*serviceAccount*.json

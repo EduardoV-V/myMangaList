@@ -1,52 +1,27 @@
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { db } from "./firebase";
-import { doc, setDoc, getDoc, updateDoc, deleteDoc } from "firebase/firestore";
+import {
+  createCollection,
+  fetchCollection,
+  removeCollection,
+  updateCollection,
+} from "../data/collections";
+import { formatNumberForInput, parsePrice, slugify } from "../lib/prices";
 
-const normalizeCollectionName = (name) => {
-  return name
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-};
+const INPUT = "w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100";
+const LABEL = "block text-sm font-medium text-gray-300 mb-2";
 
-const formatNumberForInput = (value) => {
-  if (value === null || value === undefined || value === "") return "";
-  if (typeof value === "number") {
-    return value.toString().replace(".", ",");
-  }
-  return value;
-};
-
-const parsePrice = (value) => {
-  if (!value && value !== 0) return null;
-  if (typeof value === "number") return value;
-  let str = String(value).trim();
-  if (!str) return null;
-  str = str.replace(",", ".");
-  const parts = str.split(".");
-
-  if (parts.length > 2) {
-    str = parts[0] + "." + parts.slice(1).join("");
-  }
-  
-  const num = parseFloat(str);
-  if (isNaN(num) || num < 0) return null;
-  return Math.round(num * 100) / 100;
-};
+const newVolume = (id) => ({ id, title: "", coverUrl: "", owned: false, pricePaid: "" });
 
 export default function CollectionForm() {
   const { id } = useParams();
   const navigate = useNavigate();
 
   const [collectionType, setCollectionType] = useState("multi");
-
+  const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
     title: "",
     coverUrl: "",
-    type: "collection",
     coverPrice: "",
     volumes: [],
   });
@@ -54,124 +29,110 @@ export default function CollectionForm() {
   /* ------------------ carregar ao editar ------------------ */
   useEffect(() => {
     if (!id) return;
-    const fetchCollection = async () => {
-      const docRef = doc(db, "collections", id);
-      const docSnap = await getDoc(docRef);
-      if (docSnap.exists()) {
-        const data = docSnap.data();
-
-        const normalized = {
-          ...data,
+    let cancelled = false;
+    fetchCollection(id)
+      .then((data) => {
+        if (cancelled || !data) return;
+        setFormData({
+          title: data.title ?? "",
+          coverUrl: data.coverUrl ?? "",
           coverPrice: formatNumberForInput(data.coverPrice),
-          volumes: Array.isArray(data.volumes)
-            ? data.volumes.map((v) => ({
-                ...v,
-                pricePaid: formatNumberForInput(v.pricePaid),
-              }))
-            : [],
-        };
-
-        setFormData({ id: docSnap.id, ...normalized });
+          volumes: data.volumes.map((v) => ({ ...v, pricePaid: formatNumberForInput(v.pricePaid) })),
+        });
         setCollectionType(data.type === "single" ? "single" : "multi");
-      }
+      })
+      .catch((error) => console.error("Erro ao carregar coleção:", error));
+    return () => {
+      cancelled = true;
     };
-
-    fetchCollection();
   }, [id]);
 
   /* ------------------ handlers ------------------ */
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleVolumeChange = (index, field, value) => {
-    const updatedVolumes = [...formData.volumes];
-    updatedVolumes[index] = {
-      ...updatedVolumes[index],
-      [field]: value,
-    };
     setFormData((prev) => ({
       ...prev,
-      volumes: updatedVolumes,
+      volumes: prev.volumes.map((v, i) => (i === index ? { ...v, [field]: value } : v)),
     }));
   };
 
+  // O número do volume não muda quando outro é removido.
   const addNewVolume = () => {
     setFormData((prev) => ({
       ...prev,
-      volumes: [
-        ...prev.volumes,
-        {
-          id: prev.volumes.length + 1,
-          title: "",
-          coverUrl: "",
-          owned: false,
-          pricePaid: "",
-        },
-      ],
+      volumes: [...prev.volumes, newVolume(Math.max(0, ...prev.volumes.map((v) => v.id)) + 1)],
     }));
   };
 
   const removeVolume = (index) => {
-    const updatedVolumes = formData.volumes
-      .filter((_, i) => i !== index)
-      .map((volume, newIndex) => ({
-        ...volume,
-        id: newIndex + 1,
-      }));
+    setFormData((prev) => ({ ...prev, volumes: prev.volumes.filter((_, i) => i !== index) }));
+  };
 
+  const handleSinglePriceChange = (value) => {
     setFormData((prev) => ({
       ...prev,
-      volumes: updatedVolumes,
+      volumes: [{ ...(prev.volumes[0] ?? newVolume(1)), pricePaid: value }],
     }));
   };
 
   /* ------------------ salvar ------------------ */
   const saveCollection = async () => {
+    const single = collectionType === "single";
+    if (single && formData.volumes.length > 1) {
+      const ok = window.confirm(
+        `Volume único mantém só um volume. Os outros ${formData.volumes.length - 1} serão removidos. Continuar?`
+      );
+      if (!ok) return;
+    }
+
+    let volumes;
+    if (single) {
+      // Volume único sempre tem volumes[0], para poder ser marcado como possuído.
+      const base = formData.volumes[0] ?? newVolume(1);
+      volumes = [
+        {
+          ...base,
+          title: formData.title,
+          coverUrl: formData.coverUrl,
+          pricePaid: parsePrice(base.pricePaid),
+        },
+      ];
+    } else {
+      volumes = formData.volumes.map((v) => ({ ...v, pricePaid: parsePrice(v.pricePaid) }));
+    }
+
+    const data = {
+      title: formData.title.trim(),
+      coverUrl: formData.coverUrl.trim(),
+      type: single ? "single" : "collection",
+      coverPrice: parsePrice(formData.coverPrice),
+      volumes,
+    };
+
+    setSaving(true);
     try {
-      const collectionId = normalizeCollectionName(formData.title);
-      const coverPriceValue = parsePrice(formData.coverPrice);
-      const volumesPrepared = (formData.volumes || []).map((v) => ({
-        ...v,
-        pricePaid: parsePrice(v.pricePaid),
-      }));
-
-      const collectionData = {
-        title: formData.title,
-        coverUrl: formData.coverUrl,
-        type: collectionType === "single" ? "single" : "collection",
-        coverPrice: coverPriceValue,
-        volumes: volumesPrepared,
-      };
-
-      if (id) {
-        const collectionRef = doc(db, "collections", id);
-        await updateDoc(collectionRef, collectionData);
-      } else {
-        const collectionRef = doc(db, "collections", collectionId);
-        await setDoc(collectionRef, collectionData);
-      }
-
+      if (id) await updateCollection(id, data);
+      else await createCollection(data);
       navigate("/");
     } catch (error) {
       console.error("Erro ao salvar coleção: ", error);
-      alert("Erro ao salvar coleção. Veja o console para mais detalhes.");
+      alert(error.message || "Erro ao salvar coleção. Veja o console para mais detalhes.");
+      setSaving(false);
     }
   };
 
-  /* ------------------ deletar ------------------ */
   const deleteCollection = async () => {
-    if (window.confirm("Tem certeza que deseja excluir esta coleção?")) {
-      try {
-        await deleteDoc(doc(db, "collections", id));
-        navigate("/");
-      } catch (error) {
-        console.error("Erro ao excluir coleção: ", error);
-      }
+    if (!window.confirm("Tem certeza que deseja excluir esta coleção?")) return;
+    try {
+      await removeCollection(id);
+      navigate("/");
+    } catch (error) {
+      console.error("Erro ao excluir coleção: ", error);
+      alert("Erro ao excluir coleção.");
     }
   };
 
@@ -194,9 +155,7 @@ export default function CollectionForm() {
 
           <div className="space-y-6">
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
-                Tipo de Coleção
-              </label>
+              <label className={LABEL}>Tipo de Coleção</label>
               <div className="flex space-x-4">
                 <label className="flex items-center">
                   <input
@@ -222,34 +181,30 @@ export default function CollectionForm() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
-                Nome da Coleção
-              </label>
+              <label className={LABEL}>Nome da Coleção</label>
               <input
                 type="text"
                 name="title"
                 value={formData.title}
                 onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                className={INPUT}
                 placeholder="Ex: One Piece"
               />
-              {formData.title && (
+              {!id && formData.title && (
                 <p className="text-xs text-gray-400 mt-1">
-                  ID da coleção: {normalizeCollectionName(formData.title)}
+                  ID da coleção: {slugify(formData.title)} (se já existir, será acrescentado um número)
                 </p>
               )}
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
-                Link da Capa
-              </label>
+              <label className={LABEL}>Link da Capa</label>
               <input
                 type="text"
                 name="coverUrl"
                 value={formData.coverUrl}
                 onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                className={INPUT}
                 placeholder="https://exemplo.com/capa.jpg"
               />
               {formData.coverUrl && (
@@ -263,34 +218,29 @@ export default function CollectionForm() {
               )}
             </div>
 
-            {/* VALOR DE CAPA */}
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">
-                Valor de capa da coleção (opcional)
-              </label>
+              <label className={LABEL}>Valor de capa da coleção (opcional)</label>
               <input
                 type="text"
                 name="coverPrice"
-                value={formData.coverPrice ?? ""}
+                value={formData.coverPrice}
                 onChange={handleInputChange}
-                className="w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                className={INPUT}
                 placeholder="Ex: 34,90"
               />
             </div>
+
             <div className="flex justify-between pt-4 border-t border-gray-700">
               {id && (
-                <button
-                  onClick={deleteCollection}
-                  className="px-4 py-2 !bg-red-700 text-white rounded-md"
-                >
+                <button onClick={deleteCollection} className="px-4 py-2 bg-red-700 text-white rounded-md">
                   Excluir Coleção
                 </button>
               )}
 
               <button
                 onClick={saveCollection}
-                className="px-6 py-2 !bg-blue-600 text-white rounded-md ml-auto"
-                disabled={!formData.title || !formData.coverUrl}
+                className="px-6 py-2 bg-blue-600 text-white rounded-md ml-auto disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={saving || !formData.title.trim() || !formData.coverUrl.trim()}
               >
                 {id ? "Atualizar" : "Salvar"} Coleção
               </button>
@@ -300,27 +250,19 @@ export default function CollectionForm() {
               <div>
                 <div className="flex justify-between items-center mb-4">
                   <h3 className="text-lg font-medium text-gray-300">Volumes</h3>
-                  <button
-                    onClick={addNewVolume}
-                    className="bg-blue-600 px-3 py-2 rounded-md"
-                  >
+                  <button onClick={addNewVolume} className="bg-blue-600 px-3 py-2 rounded-md">
                     + Adicionar Volume
                   </button>
                 </div>
 
                 <div className="space-y-4">
                   {formData.volumes.map((volume, index) => (
-                    <div
-                      key={index}
-                      className="border border-gray-700 rounded-lg p-4 bg-gray-750"
-                    >
+                    <div key={volume.id} className="border border-gray-700 rounded-lg p-4 bg-gray-800">
                       <div className="flex justify-between items-center mb-3">
-                        <h4 className="font-medium text-gray-300">
-                          Volume {volume.id}
-                        </h4>
+                        <h4 className="font-medium text-gray-300">Volume {volume.id}</h4>
                         <button
                           onClick={() => removeVolume(index)}
-                          className="text-red-400"
+                          className="text-red-400 hover:text-red-300"
                         >
                           Remover
                         </button>
@@ -334,10 +276,8 @@ export default function CollectionForm() {
                           <input
                             type="text"
                             value={volume.title}
-                            onChange={(e) =>
-                              handleVolumeChange(index, "title", e.target.value)
-                            }
-                            className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                            onChange={(e) => handleVolumeChange(index, "title", e.target.value)}
+                            className={INPUT}
                           />
                         </div>
 
@@ -348,12 +288,9 @@ export default function CollectionForm() {
                           <input
                             type="text"
                             value={volume.coverUrl}
-                            onChange={(e) =>
-                              handleVolumeChange(index, "coverUrl", e.target.value)
-                            }
-                            className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                            onChange={(e) => handleVolumeChange(index, "coverUrl", e.target.value)}
+                            className={INPUT}
                           />
-
                           {volume.coverUrl && (
                             <img
                               src={volume.coverUrl}
@@ -370,10 +307,8 @@ export default function CollectionForm() {
                           <input
                             type="text"
                             value={volume.pricePaid ?? ""}
-                            onChange={(e) =>
-                              handleVolumeChange(index, "pricePaid", e.target.value)
-                            }
-                            className="w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+                            onChange={(e) => handleVolumeChange(index, "pricePaid", e.target.value)}
+                            className={INPUT}
                             placeholder="Ex: 25,00"
                           />
                         </div>
@@ -383,12 +318,20 @@ export default function CollectionForm() {
                 </div>
               </div>
             ) : (
-              <div className="border border-gray-700 rounded-lg p-4 bg-gray-750">
-                <h3 className="text-lg font-medium text-gray-300 mb-4">
-                  Volume Único
-                </h3>
-                <p className="text-gray-400 text-sm">
-                  Para volume único, o valor pago será o valor de capa (caso preenchido) ou o valor informado em volumes[0] se existir.
+              <div className="border border-gray-700 rounded-lg p-4 bg-gray-800">
+                <h3 className="text-lg font-medium text-gray-300 mb-4">Volume Único</h3>
+                <label className="block text-sm font-medium text-gray-400 mb-1">
+                  Valor pago (opcional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.volumes[0]?.pricePaid ?? ""}
+                  onChange={(e) => handleSinglePriceChange(e.target.value)}
+                  className={INPUT}
+                  placeholder="Ex: 34,90"
+                />
+                <p className="text-gray-400 text-sm mt-2">
+                  Se ficar vazio, o valor de capa da coleção é usado quando o volume estiver marcado como possuído.
                 </p>
               </div>
             )}
