@@ -86,6 +86,25 @@ export async function createCollection(uid, data) {
   return id;
 }
 
+/** Copia um título do catálogo para a biblioteca do usuário (nenhum volume marcado). */
+export async function addFromCatalog(uid, series) {
+  if ((await getDoc(itemRef(uid, series.id))).exists()) {
+    throw new Error("Este título já está na sua coleção.");
+  }
+  const volumes =
+    series.type === "single" && series.volumes.length === 0
+      ? [{ id: 1, title: series.title, coverUrl: series.coverUrl, owned: false, pricePaid: null }]
+      : series.volumes.map((v) => ({ id: v.n, title: v.title, coverUrl: v.coverUrl, owned: false, pricePaid: null }));
+  await setDoc(itemRef(uid, series.id), {
+    title: series.title,
+    coverUrl: series.coverUrl,
+    type: series.type,
+    coverPrice: series.coverPriceCents == null ? null : series.coverPriceCents / 100,
+    volumes,
+    catalogId: series.id,
+  });
+}
+
 export const updateCollection = (uid, id, data) => updateDoc(itemRef(uid, id), data);
 
 export const saveVolumes = (uid, id, volumes) => updateDoc(itemRef(uid, id), { volumes });

@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { progressLabel } from "../lib/prices";
+import CoverImage from "./CoverImage";
 
 const CARD_CLASS =
   "bg-gray-800 shadow-lg rounded-xl p-3 hover:scale-105 transition-transform duration-300 group relative border border-gray-700";
@@ -9,7 +10,7 @@ const CARD_CLASS =
 function CardContent({ collection }) {
   return (
     <>
-      <img
+      <CoverImage
         src={collection.coverUrl}
         alt={collection.title}
         className="rounded-lg mx-auto object-cover shadow-md"

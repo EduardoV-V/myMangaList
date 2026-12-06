@@ -124,6 +124,12 @@ export default function Home() {
             >
               Adicionar Coleção
             </Link>
+            <Link
+              to="/catalog"
+              className="bg-gray-700 hover:bg-gray-600 text-white font-bold px-6 py-3 rounded-lg text-lg transition-colors shadow-lg"
+            >
+              Buscar no catálogo
+            </Link>
           </div>
 
           <SortSelector

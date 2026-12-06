@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import CoverImage from "../components/CoverImage";
 import { useAuth } from "../auth/AuthContext";
 import {
   createCollection,
@@ -212,7 +213,7 @@ export default function CollectionForm() {
               />
               {formData.coverUrl && (
                 <div className="mt-3">
-                  <img
+                  <CoverImage
                     src={formData.coverUrl}
                     className="h-60 w-44 object-contain mx-auto border border-gray-600 rounded-md"
                     alt="preview capa"
@@ -295,7 +296,7 @@ export default function CollectionForm() {
                             className={INPUT}
                           />
                           {volume.coverUrl && (
-                            <img
+                            <CoverImage
                               src={volume.coverUrl}
                               className="h-32 w-24 object-cover border border-gray-600 rounded mt-2 mx-auto"
                               alt="preview volume"

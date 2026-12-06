@@ -1,3 +1,4 @@
+import CoverImage from "./CoverImage";
 import { collectionTotal, formatPrice, progressLabel, volumePrice } from "../lib/prices";
 
 export default function CollectionModal({ collection, onClose, onToggleOwned }) {
@@ -19,7 +20,7 @@ export default function CollectionModal({ collection, onClose, onToggleOwned }) 
           </div>
 
           {collection.coverUrl && (
-            <img
+            <CoverImage
               src={collection.coverUrl}
               alt="Capa da coleção"
               className="hidden md:block w-36 h-52 object-cover rounded-md shadow-lg border border-gray-700"
@@ -40,7 +41,7 @@ export default function CollectionModal({ collection, onClose, onToggleOwned }) 
             {collection.volumes.map((vol) => (
               <div key={vol.id} className="flex flex-col items-center">
                 <div className="relative">
-                  <img
+                  <CoverImage
                     src={vol.coverUrl}
                     alt={`Volume ${vol.id}`}
                     className={`rounded-md cursor-pointer object-contain transition-all duration-300 ${

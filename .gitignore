@@ -27,3 +27,6 @@ dist-ssr
 export.json
 .env*
 *serviceAccount*.json
+
+# wsl
+*.Identifier
