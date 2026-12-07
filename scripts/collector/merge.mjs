@@ -1,6 +1,7 @@
 // Junta produtos coletados ao catálogo, sem nunca apagar nada que já existe.
-// Regras: volumes existentes não são tocados; só entram volumes novos; capas são copiadas
-// como vieram da loja; o valor de capa passa a ser o do volume mais recente.
+// Regras: volumes existentes não são tocados; só entram volumes novos; a capa da coleção é sempre
+// a do volume 1 (copiada como veio da loja); o valor de capa é o do volume mais recente; séries
+// novas com nome parecido com uma existente ficam em espera até você decidir (juntar ou separar).
 
 import { slugify } from "../../src/lib/prices.js";
 
@@ -31,14 +32,32 @@ export function buildIndex(seriesById) {
     .sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
 }
 
+/** Um título por linha: o git junta mudanças de linhas diferentes sem conflito (o arquivo antigo era uma linha só). */
+export const formatIndex = (index) => `[\n${index.map((e) => JSON.stringify(e)).join(",\n")}\n]\n`;
+
+/** Falha se o catálogo estiver incoerente: ids repetidos, id diferente do nome do arquivo, volumes repetidos. */
+export function validateCatalog(seriesById) {
+  const problems = [];
+  for (const [key, s] of Object.entries(seriesById)) {
+    if (s.id !== key) problems.push(`${key}: id interno diferente (${s.id})`);
+    if (!s.title) problems.push(`${key}: sem título`);
+    if (s.type === "collection") {
+      const numbers = s.volumes.map((v) => Number(v.n));
+      if (new Set(numbers).size !== numbers.length) problems.push(`${key}: volumes repetidos`);
+    }
+  }
+  return problems;
+}
+
 /**
  * @param seriesById  { id: série } do catálogo atual (não é alterado)
  * @param products    produtos coletados (ver normalize.mjs)
  * @param aliases     { "slug-da-loja": "id-no-catalogo" }
+ * @param options.separate  ids de séries novas que você já confirmou serem distintas das parecidas
  */
-export function mergeProducts(seriesById, products, aliases = {}) {
+export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set() } = {}) {
   const result = structuredClone(seriesById);
-  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], possibleDuplicates: [], touched: new Set() };
+  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], touched: new Set() };
   const bySeries = new Map();
 
   for (const p of products) {
@@ -63,20 +82,23 @@ export function mergeProducts(seriesById, products, aliases = {}) {
     let series = result[id];
     const isNew = !series;
     if (isNew) {
+      // Nome parecido com uma série existente (ex.: "demon-slayer-kimetsu-no-yaiba" x "demon-slayer"):
+      // não entra sozinha. Ou vira alias (junta) ou entra em series-separate.json (confirma que é outra).
+      const similar = Object.keys(seriesById).filter((other) => id.startsWith(`${other}-`) || other.startsWith(`${id}-`));
+      if (similar.length && !separate.has(id)) {
+        report.review.push({ id, title: name, similarTo: similar, volumes: numbered.size || unnumbered.length });
+        continue;
+      }
       if (numbered.size === 0 && unnumbered.length === 1) {
         series = { id, title: name, type: "single", coverUrl: unnumbered[0].coverUrl ?? "", coverPriceCents: null, volumes: [] };
       } else if (numbered.size > 0) {
-        const first = numbered.get(Math.min(...numbered.keys()));
-        series = { id, title: name, type: "collection", coverUrl: first.coverUrl ?? "", coverPriceCents: null, volumes: [] };
+        series = { id, title: name, type: "collection", coverUrl: "", coverPriceCents: null, volumes: [] };
       } else {
         report.skipped.push(`${name} (vários itens sem número de volume)`);
         continue;
       }
       result[id] = series;
       report.newSeries.push(id);
-      for (const other of Object.keys(seriesById)) {
-        if (id.startsWith(`${other}-`) || other.startsWith(`${id}-`)) report.possibleDuplicates.push([id, other]);
-      }
     }
     report.touched.add(id);
 
@@ -96,5 +118,42 @@ export function mergeProducts(seriesById, products, aliases = {}) {
       series.coverPriceCents = priced.priceCents;
     }
   }
+
+  // A capa da coleção é SEMPRE a do volume 1. Se ele ainda não foi coletado, uma série nova usa
+  // provisoriamente o menor volume que existe (e aparece no relatório); a capa se corrige sozinha depois.
+  for (const series of Object.values(result)) {
+    if (series.type !== "collection") continue;
+    const first = series.volumes.find((v) => Number(v.n) === 1 && v.coverUrl);
+    if (first) {
+      if (series.coverUrl !== first.coverUrl) {
+        series.coverUrl = first.coverUrl;
+        if (series.id in seriesById) report.coverFixes.push(series.id);
+        report.touched.add(series.id);
+      }
+    } else if (report.newSeries.includes(series.id)) {
+      const lowest = [...series.volumes].sort((a, b) => Number(a.n) - Number(b.n)).find((v) => v.coverUrl);
+      series.coverUrl = lowest?.coverUrl ?? "";
+      report.noVolume1.push(series.id);
+    }
+  }
   return { series: result, report };
+}
+
+/** Relatório em Markdown (serve de corpo do Pull Request). */
+export function formatReport(report, { products = 0, pending = null } = {}) {
+  const lines = [
+    `Produtos coletados: ${products}${pending != null ? ` (${pending} ainda pendentes)` : ""}`,
+    `Séries novas: ${report.newSeries.length} | volumes novos: ${report.addedVolumes} | capas corrigidas para o volume 1: ${report.coverFixes.length} | valores de capa alterados: ${report.priceChanges.length}`,
+  ];
+  if (report.review.length) {
+    lines.push("", "## Séries em espera: nome parecido com séries que você já tem", "",
+      "Nada abaixo foi adicionado. Para cada uma, escolha:",
+      "- é a mesma série: acrescente `\"id-novo\": \"id-existente\"` em `scripts/collector/series-aliases.json`;",
+      "- é outra série: acrescente o id novo em `scripts/collector/series-separate.json`.", "");
+    for (const r of report.review) lines.push(`- \`${r.id}\` (${r.volumes} item/volume) parece com ${r.similarTo.map((s) => `\`${s}\``).join(", ")}`);
+  }
+  if (report.noVolume1.length) lines.push("", `## Séries novas sem o volume 1 coletado (capa provisória)`, "", report.noVolume1.map((id) => `- \`${id}\``).join("\n"));
+  if (report.priceChanges.length) lines.push("", "## Valores de capa alterados (centavos)", "", ...report.priceChanges.slice(0, 40).map((c) => `- \`${c.id}\`: ${c.from} -> ${c.to}`));
+  if (report.skipped.length) lines.push("", `Ignorados: ${report.skipped.length} (ex.: ${report.skipped.slice(0, 5).join("; ")})`);
+  return lines.join("\n") + "\n";
 }

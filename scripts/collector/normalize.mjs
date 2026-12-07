@@ -16,7 +16,18 @@ export const decodeEntities = (text) =>
  * Sem número de volume (volume único): volume = null.
  */
 export function parseVolumeTitle(title) {
-  const clean = decodeEntities(title).replace(/\s+/g, " ").trim();
+  // Aspas tipográficas viram apóstrofo ("Jojo´s" -> "Jojo's"); o sentido do texto não muda.
+  const clean = decodeEntities(title).replace(/[´`’‘]/g, "'").replace(/\s+/g, " ").trim();
+
+  // "Jojo's Bizarre Adventure 46 (Parte 6: Stone Ocean Vol. 07)": o 46 é a posição na lista
+  // da editora; o volume da série (7) e o nome da parte vêm entre parênteses.
+  const paren = clean.match(/^(.*?)\s*\((.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)\s*\)\s*$/i);
+  if (paren && paren[1]) {
+    const inner = paren[2].trim();
+    const outer = inner ? paren[1].replace(/\s+\d{1,3}$/, "").trim() : paren[1].trim();
+    return { series: [outer, inner].filter(Boolean).join(" "), volume: Number(paren[3]) };
+  }
+
   const m = clean.match(/^(.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)\s*$/i);
   if (m && m[1]) return { series: m[1].trim(), volume: Number(m[2]) };
   // "Nao Mexa Comigo, Nagatoro 03": número solto no fim (1 a 3 dígitos), depois de uma letra.

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { groupKey, groupUrls, looksLikeSeries } from "./plan.mjs";
-import { buildIndex, cleanTitle, mergeProducts } from "./merge.mjs";
+import { buildIndex, cleanTitle, formatIndex, mergeProducts, validateCatalog } from "./merge.mjs";
+import { parseVolumeTitle } from "./normalize.mjs";
 
 test("groupKey agrupa volumes da mesma série", () => {
   const k = (path) => groupKey(`https://panini.com.br/${path}`);
@@ -62,8 +63,14 @@ test("mergeProducts: só acrescenta, atualiza preço, respeita alias e ignora bo
   assert.equal(series.radiant.coverPriceCents, 3500); // preço do volume mais recente
   assert.equal(series["adeus-eri"].type, "single");
   assert.equal(series["box-chainsaw-man-vols-1-ao-11"], undefined);
-  assert.deepEqual(report.possibleDuplicates, [["dragon-ball-super", "dragon-ball"]]);
-  assert.equal(report.addedVolumes, 5); // chainsaw 1 + evangelion 1 + dragon-ball-super 1 + radiant 2
+  // nome parecido com série existente: fica em espera, não entra sozinho
+  assert.equal(series["dragon-ball-super"], undefined);
+  assert.deepEqual(report.review, [{ id: "dragon-ball-super", title: "Dragon Ball Super", similarTo: ["dragon-ball"], volumes: 1 }]);
+  assert.equal(report.addedVolumes, 4); // chainsaw 1 + evangelion 1 + radiant 2
+  // capa da coleção = volume 1 (também nas séries que já existiam)
+  assert.equal(series["chainsaw-man"].coverUrl, "own1");
+  assert.equal(series.evangelion.coverUrl, "https://c/Neon Genesis Evangelion Collector's Edition1.jpg");
+  assert.deepEqual(report.coverFixes.sort(), ["chainsaw-man", "evangelion"]);
 });
 
 test("mergeProducts é idempotente e buildIndex ordena", () => {
@@ -94,4 +101,51 @@ test("paniniListing lê produtos e total da página de categoria", async () => {
     total: 43,
   });
   assert.deepEqual(paniniListing("<html></html>"), { urls: [], total: 0 });
+});
+
+test("série parecida confirmada em series-separate entra normalmente", () => {
+  const current = { "dragon-ball": { id: "dragon-ball", title: "Dragon Ball", type: "collection", coverUrl: "d", coverPriceCents: null, volumes: [] } };
+  const { series, report } = mergeProducts(current, [prod("Dragon Ball Super", 1, 3000)], {}, { separate: new Set(["dragon-ball-super"]) });
+  assert.equal(series["dragon-ball-super"].volumes.length, 1);
+  assert.deepEqual(report.review, []);
+});
+
+test("sem o volume 1: capa provisória do menor volume e aviso; ao chegar o volume 1 a capa corrige", () => {
+  const first = mergeProducts({}, [prod("Blue Lock", 25, 4590), prod("Blue Lock", 26, 4590)]);
+  assert.equal(first.series["blue-lock"].coverUrl, "https://c/Blue Lock25.jpg");
+  assert.deepEqual(first.report.noVolume1, ["blue-lock"]);
+  const second = mergeProducts(first.series, [prod("Blue Lock", 1, 3990)]);
+  assert.equal(second.series["blue-lock"].coverUrl, "https://c/Blue Lock1.jpg");
+  assert.deepEqual(second.report.coverFixes, ["blue-lock"]);
+});
+
+test("JoJo: volume entre parênteses entra na parte certa, não vira série avulsa", () => {
+  const titles = [
+    "Jojo´s Bizarre Adventure 44 (Parte 6: Stone Ocean Vol. 05)",
+    "Jojo´s Bizarre Adventure 46 (Parte 6: Stone Ocean Vol. 07)",
+  ];
+  assert.deepEqual(parseVolumeTitle(titles[1]), { series: "Jojo's Bizarre Adventure Parte 6: Stone Ocean", volume: 7 });
+  const current = {
+    "jojo-s-bizarre-adventure-parte-6": {
+      id: "jojo-s-bizarre-adventure-parte-6", title: "Jojo's Bizarre Adventure Parte 6", type: "collection", coverUrl: "c", coverPriceCents: 4490,
+      volumes: [1, 2, 3, 4, 6].map((n) => ({ n, title: `x #${n}`, coverUrl: `v${n}` })),
+    },
+  };
+  const products = titles.map((title) => ({ title, ...parseVolumeTitle(title), priceCents: 4490, coverUrl: "new", sourceUrl: title }));
+  const { series, report } = mergeProducts(current, products, { "jojo-s-bizarre-adventure-parte-6-stone-ocean": "jojo-s-bizarre-adventure-parte-6" });
+  assert.deepEqual(series["jojo-s-bizarre-adventure-parte-6"].volumes.map((v) => v.n), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(Object.keys(series).length, 1);
+  assert.equal(series["jojo-s-bizarre-adventure-parte-6"].coverUrl, "v1");
+  // sem o alias, ficariam em espera (e não criariam séries avulsas)
+  const without = mergeProducts(current, products);
+  assert.equal(Object.keys(without.series).length, 1);
+  assert.equal(without.report.review.length, 1);
+});
+
+test("validateCatalog e formatIndex", () => {
+  assert.deepEqual(validateCatalog({ a: { id: "a", title: "A", type: "collection", volumes: [{ n: 1 }, { n: "1" }] } }), ["a: volumes repetidos"]);
+  assert.deepEqual(validateCatalog({ a: { id: "b", title: "A", type: "single", volumes: [] } }), ["a: id interno diferente (b)"]);
+  const text = formatIndex([{ id: "a" }, { id: "b" }]);
+  assert.equal(text, '[\n{"id":"a"},\n{"id":"b"}\n]\n');
+  assert.deepEqual(JSON.parse(text), [{ id: "a" }, { id: "b" }]);
 });

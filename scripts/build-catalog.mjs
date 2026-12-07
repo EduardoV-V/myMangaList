@@ -5,6 +5,7 @@
 //   node scripts/build-catalog.mjs [export.json]
 
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { formatIndex } from "./collector/merge.mjs";
 
 const input = process.argv[2] ?? "export.json";
 const outDir = "public/catalog/manga";
@@ -40,5 +41,5 @@ for (const [id, d] of Object.entries(docs)) {
   });
 }
 index.sort((a, b) => a.title.localeCompare(b.title, "pt-BR"));
-writeFileSync(`${outDir}/index.json`, JSON.stringify(index));
+writeFileSync(`${outDir}/index.json`, formatIndex(index));
 console.log(`Catálogo: ${index.length} título(s) em ${outDir}`);
