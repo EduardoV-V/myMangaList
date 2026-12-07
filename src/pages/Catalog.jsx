@@ -20,7 +20,16 @@ export default function Catalog() {
   // O catálogo só é baixado nesta página.
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchCatalogIndex(), fetchCollections(uid)])
+    Promise.all([
+      fetchCatalogIndex().catch((error) => {
+        console.error("[CATÁLOGO ESTÁTICO] Falha:", error);
+        throw error;
+      }),
+      fetchCollections(uid).catch((error) => {
+        console.error("[FIRESTORE] Falha ao carregar biblioteca:", error);
+        throw error;
+      }),
+    ])
       .then(([idx, library]) => {
         if (cancelled) return;
         setIndex(idx);
