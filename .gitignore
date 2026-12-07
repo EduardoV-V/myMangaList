@@ -30,3 +30,6 @@ export.json
 
 # wsl
 *.Identifier
+
+# Dados coletados teste
+data/collected/

@@ -1,0 +1,75 @@
+# Coleta os mangás da Panini aos poucos, toda madrugada, e abre um Pull Request com o catálogo atualizado.
+# - O estado da coleta fica na branch `collector-data` (um commit só, reescrito a cada execução).
+# - Nada entra no catálogo sem você revisar e aprovar o PR.
+# - Requer: Configurações > Actions > Geral > "Allow GitHub Actions to create and approve pull requests".
+# - Agendamentos só rodam a partir da branch padrão (main). Na `devel`, o teste é por push deste arquivo
+#   (ou "Run workflow", quando o arquivo já estiver na main).
+
+name: Coleta do catálogo
+
+on:
+  schedule:
+    - cron: "0 5 * * *" # 02:00 em Brasília
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Máximo de requisições nesta execução"
+        default: "300"
+      delay:
+        description: "Intervalo entre requisições, em ms (mínimo 5000)"
+        default: "10000"
+  push:
+    branches: [devel]
+    paths: [".github/workflows/collect.yml"]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: coleta-catalogo
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      LIMIT: ${{ inputs.limit || '300' }}
+      DELAY: ${{ inputs.delay || '10000' }}
+      BASE: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Restaurar o estado da coleta
+        run: scripts/collector/ci-state.sh restore
+
+      - name: Coletar
+        run: node scripts/collector/collect.mjs --limit "$LIMIT" --delay "$DELAY"
+
+      - name: Guardar o estado (mesmo se a coleta tiver parado)
+        if: always()
+        run: scripts/collector/ci-state.sh save
+
+      - name: Atualizar o catálogo e abrir o Pull Request
+        run: |
+          node scripts/collector/merge-collected.mjs --write --max-new 2000
+          if [ -z "$(git status --porcelain public/catalog)" ]; then
+            echo "Catálogo sem mudanças."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B catalog-update
+          git add public/catalog
+          git commit -m "Catálogo: atualização automática da coleta"
+          git push --force origin catalog-update
+          if ! gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr create --base "$BASE" --head catalog-update \
+              --title "Catálogo: atualização da coleta" \
+              --body "Gerado automaticamente pela coleta. Confira séries novas, volumes novos e valores de capa alterados antes de aprovar. Possíveis duplicatas aparecem no log da execução (arquivo scripts/collector/series-aliases.json)."
+          fi

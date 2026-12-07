@@ -1,0 +1,32 @@
+User-agent: *
+User-agent: Googlebot
+User-agent: Googlebot-image
+User-agent: GPTBot
+User-agent: Claude-Web
+User-agent: ClaudeBot
+User-agent: anthropic-ai
+Allow: /
+Disallow: /conta/*
+Disallow: /carrinho/*
+Disallow: /buscar
+Disallow: /documentacao
+Disallow: /api/*
+Disallow: /*fq=*
+Disallow: /compre_junto/*
+Disallow: /_events/*
+Disallow: /tracking/convertion
+Disallow: /static/*
+Disallow: /store/*
+Crawl-delay: 10
+
+User-agent: DirBuster-0.12
+User-agent: MJ12bot
+User-agent: AhrefsBot
+User-agent: Bytespider
+User-agent: Diffbot
+User-agent: Scrapy
+User-Agent: omgili
+User-agent: Node/simplecrawler
+Disallow: /
+
+Sitemap: https://www.lojanewpop.com.br/sitemap.xml
