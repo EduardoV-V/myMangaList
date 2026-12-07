@@ -1,0 +1,49 @@
+User-agent: *
+Disallow: /index.php/
+Disallow: /checkout/
+Disallow: /app/
+Disallow: /lib/
+Disallow: /*.php$
+Disallow: /pkginfo/
+Disallow: /report/
+Disallow: /var/
+Disallow: /catalog/
+Disallow: /catalogsearch/
+Disallow: /customer/
+Disallow: /sendfriend/
+Disallow: /review/
+Disallow: /*SID=
+Disallow: /*/banner/ajax/
+Disallow: /*/checkout/cart/
+Disallow: /*/review/
+Disallow: /*/customer/
+Disallow: /*/ajaxrequest/
+Disallow: /*/sendfriend/
+Disallow: /*/page_cache/
+Disallow: /*/elasticsuite/
+Disallow: /*/catalogsearch/
+Disallow: /pub/media/openpay/attachments/
+Disallow: /*age_range_description=*
+Disallow: /*month=*
+Disallow: /*month%5B0%5D=*
+Disallow: /*year=*
+Disallow: /*binding_description=*
+Disallow: /*collection=*
+Disallow: /*editorial=*
+Disallow: /*publication_type_description=*
+Disallow: /*author=*
+Disallow: /*assinatura=*
+Disallow: /*product_list_order=*
+
+Allow: /*.css
+Allow: /*.js
+
+# OpenAI Bots
+User-agent: GPTBot
+Disallow: 
+
+User-agent: ClaudeBot
+Disallow: 
+
+Sitemap: https://panini.com.br/sitemap.xml
+Sitemap: https://panini.com.br/media/sitemap.xml
