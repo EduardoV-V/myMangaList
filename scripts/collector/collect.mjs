@@ -36,6 +36,7 @@ state.groups ??= {}; // sitemap: série -> marca
 state.products ??= {}; // url -> produto
 state.dead ??= {}; // URLs que não existem mais (404/410): não pedir de novo
 state.listed ??= {}; // categoria: urls de produtos encontrados
+state.errors ??= {}; // url: quantas execuções falharam nela (depois de 3, desiste)
 state.cursor ??= {}; // categoria: listagem em andamento ({ next, pages })
 state.discovered ??= {}; // categoria: quando a listagem terminou
 
@@ -111,10 +112,17 @@ async function fetchPending(urls) {
   for (const url of urls.filter((u) => !(u in state.products) && !(u in state.dead))) {
     const product = await fetchProduct(url);
     if (product === LIMIT) return;
-    // Volumes achados pelo sitemap só entram se forem da marca de mangá (a série pode ter nome parecido com uma HQ).
-    const foreign = product && state.listed[url] === "sitemap" && !brands.includes(String(product.publisher ?? "").toLowerCase());
-    if (foreign) state.dead[url] = true;
-    else if (product) state.products[url] = product;
+    if (product === undefined) {
+      // Erro pontual: tenta de novo na próxima execução, mas desiste depois de 3 para não travar a coleta.
+      state.errors[url] = (state.errors[url] ?? 0) + 1;
+      if (state.errors[url] >= 3) state.dead[url] = true;
+    } else if (product === null) {
+      state.dead[url] = true; // a página existe mas não é um produto (ex.: página de série ou de categoria)
+    } else if (state.listed[url] === "sitemap" && !brands.includes(String(product.publisher ?? "").toLowerCase())) {
+      state.dead[url] = true; // volume do sitemap que não é da marca de mangá
+    } else {
+      state.products[url] = product;
+    }
     maybeSave();
   }
 }
@@ -176,6 +184,8 @@ else {
 }
 save();
 
-const pending = Object.keys(state.listed).filter((u) => !(u in state.products) && !(u in state.dead)).length;
+const pendingUrls = Object.keys(state.listed).filter((u) => !(u in state.products) && !(u in state.dead));
+const pending = pendingUrls.length;
+if (pending > 0 && pending <= 10) console.log("Pendentes:", pendingUrls.join(" "));
 console.log(`Feito: ${requests} pedido(s). Produtos coletados: ${Object.keys(state.products).length}.`);
 if (via !== "sitemap") console.log(`Listados na categoria: ${Object.keys(state.listed).length}; pendentes: ${pending} (~${Math.ceil((pending * delay) / 60000)} min).`);
