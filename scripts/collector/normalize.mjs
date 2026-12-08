@@ -16,23 +16,41 @@ export const decodeEntities = (text) =>
  * Sem número de volume (volume único): volume = null.
  */
 export function parseVolumeTitle(title) {
-  // Aspas tipográficas viram apóstrofo ("Jojo´s" -> "Jojo's"); o sentido do texto não muda.
-  const clean = decodeEntities(title).replace(/[´`’‘]/g, "'").replace(/\s+/g, " ").trim();
+  let clean = decodeEntities(title).replace(/[´`’‘]/g, "'").replace(/\s+/g, " ").trim();
 
-  // "Jojo's Bizarre Adventure 46 (Parte 6: Stone Ocean Vol. 07)": o 46 é a posição na lista
-  // da editora; o volume da série (7) e o nome da parte vêm entre parênteses.
+  // Variantes e edições especiais do mesmo volume ("(Capa Variante)", "- Edição Especial"): não são outro volume.
+  let variant = false;
+  const tail = /\s*(?:[-–]\s*|\(\s*)(capa variante|edi[cç][aã]o especial)\s*\)?\s*$/i;
+  if (tail.test(clean)) {
+    variant = true;
+    clean = clean.replace(tail, "").trim();
+  }
+
+  // "Dragon Ball Vol. 34 - Edição Definitiva (Capa Dura)": a edição faz parte do nome da série.
+  let edition = "";
+  const def = clean.match(/^(.*?)\s*[-–]\s*(edi[cç][aã]o definitiva)(?:\s*\(capa dura\))?\s*$/i);
+  if (def && /\d/.test(def[1])) {
+    clean = def[1].trim();
+    edition = " Edição Definitiva";
+  }
+  const done = (series, volume) => ({ series: series.trim() + edition, volume, ...(variant ? { variant } : {}) });
+
   const paren = clean.match(/^(.*?)\s*\((.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)\s*\)\s*$/i);
   if (paren && paren[1]) {
     const inner = paren[2].trim();
     const outer = inner ? paren[1].replace(/\s+\d{1,3}$/, "").trim() : paren[1].trim();
-    return { series: [outer, inner].filter(Boolean).join(" "), volume: Number(paren[3]) };
+    return done([outer, inner].filter(Boolean).join(" "), Number(paren[3]));
   }
-
-  const m = clean.match(/^(.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)\s*$/i);
-  if (m && m[1]) return { series: m[1].trim(), volume: Number(m[2]) };
-  // "Nao Mexa Comigo, Nagatoro 03": número solto no fim (1 a 3 dígitos), depois de uma letra.
-  const bare = clean.match(/^(.*[A-Za-zÀ-ÿ!?.)])\s+0*(\d{1,3})$/);
-  return bare ? { series: bare[1].trim(), volume: Number(bare[2]) } : { series: clean, volume: null };
+  // "Vol. 3", "Vol. 3 - Subtítulo", "Vol. 3: Subtítulo"
+  const m = clean.match(/^(.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)(?:\s*[-–:]\s*.+)?$/i);
+  if (m && m[1]) return done(m[1], Number(m[2]));
+  // Número solto no fim, com ou sem separador: "Série 03", "Série - 03", "Série -13".
+  const bare = clean.match(/^(.*[A-Za-zÀ-ÿ!?.)])[\s,:–-]+0*(\d{1,3})$/);
+  if (bare) return done(bare[1], Number(bare[2]));
+  // "Dragon Ball Gaiden 01 - Subtítulo": número com zero à esquerda seguido de subtítulo.
+  const sub = clean.match(/^(.*[A-Za-zÀ-ÿ!?.)])\s+0(\d)\s+[-–]\s+.+$/);
+  if (sub) return done(sub[1], Number(sub[2]));
+  return done(clean, null);
 }
 
 const toCents = (value) => {

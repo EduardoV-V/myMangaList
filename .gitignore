@@ -34,3 +34,6 @@ export.json
 
 # Dados coletados teste
 data/collected/
+
+# Backups da biblioteca (dados pessoais)
+backups/

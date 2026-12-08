@@ -149,3 +149,34 @@ test("validateCatalog e formatIndex", () => {
   assert.equal(text, '[\n{"id":"a"},\n{"id":"b"}\n]\n');
   assert.deepEqual(JSON.parse(text), [{ id: "a" }, { id: "b" }]);
 });
+
+test("parseVolumeTitle: separador, subtítulo e variantes", () => {
+  const p = parseVolumeTitle;
+  assert.deepEqual(p("Aoharaido: A Primavera De Nossas Vidas - 1"), { series: "Aoharaido: A Primavera De Nossas Vidas", volume: 1 });
+  assert.deepEqual(p("Aoharaido:  A Primavera De Nossas Vidas -13"), { series: "Aoharaido: A Primavera De Nossas Vidas", volume: 13 });
+  assert.deepEqual(p("Yotsuba&! - 03"), { series: "Yotsuba&!", volume: 3 });
+  assert.deepEqual(p("Minecraft - Viagem Ao Fim Do Mundo - 12"), { series: "Minecraft - Viagem Ao Fim Do Mundo", volume: 12 });
+  assert.deepEqual(p("Mushoku Tensei: Uma Segunda Chance Vol. 3 - Aventureiro"), { series: "Mushoku Tensei: Uma Segunda Chance", volume: 3 });
+  assert.deepEqual(p("Dragon Ball Vol. 34 - Edição Definitiva (Capa Dura)"), { series: "Dragon Ball Edição Definitiva", volume: 34 });
+  assert.deepEqual(p("Dragon Ball Gaiden 01 - Aquela Vez Que Reencarnei Como Yamcha"), { series: "Dragon Ball Gaiden", volume: 1 });
+  assert.deepEqual(p("Horimiya Vol. 17 - Edição Especial"), { series: "Horimiya", volume: 17, variant: true });
+  assert.deepEqual(p("Ichi, O Bruxo 01 (Capa Variante)"), { series: "Ichi, O Bruxo", volume: 1, variant: true });
+  assert.equal(p("Adeus, Eri").volume, null);
+  assert.equal(p("X 18.5").volume, null);
+});
+
+test("merge: volumes com ' - NN' viram uma coleção; a variante não substitui o volume comum; kits são ignorados", () => {
+  const prod = (title, url) => ({ title, sourceUrl: url, coverUrl: `c-${url}`, priceCents: 1000, ...parseVolumeTitle(title) });
+  const { series, report } = mergeProducts({}, [
+    prod("Aoharaido: A Primavera De Nossas Vidas - 1", "a1"),
+    prod("Aoharaido: A Primavera De Nossas Vidas - 2", "a2"),
+    prod("Horimiya Vol. 17 - Edição Especial", "h17e"),
+    prod("Horimiya Vol. 17", "h17"),
+    prod("Horimiya Vol. 1", "h1"),
+    prod("Acompanhe aqui! - KIT ONE PIECE - edição 13 a 17", "k"),
+  ], {});
+  assert.equal(Object.keys(series).length, 2);
+  assert.equal(series["aoharaido-a-primavera-de-nossas-vidas"].volumes.length, 2);
+  assert.equal(series.horimiya.volumes.find((v) => v.n === 17).coverUrl, "c-h17");
+  assert.equal(report.skipped.length, 1);
+});

@@ -6,7 +6,7 @@ import { addFromCatalog, fetchCollections } from "../data/collections";
 import { normalizeText } from "../lib/text";
 import CoverImage from "../components/CoverImage";
 
-const MAX_RESULTS = 60;
+const PAGE_SIZE = 60;
 
 export default function Catalog() {
   const { user } = useAuth();
@@ -16,6 +16,7 @@ export default function Catalog() {
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState(null);
+  const [page, setPage] = useState(1);
 
   // O catálogo só é baixado nesta página.
   useEffect(() => {
@@ -50,6 +51,14 @@ export default function Catalog() {
     return index.filter((s) => !q || normalizeText(s.title).includes(q));
   }, [index, query]);
 
+  const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
+  const current = Math.min(page, totalPages);
+  const visible = results.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const goTo = (n) => {
+    setPage(n);
+    window.scrollTo({ top: 0 });
+  };
+
   const add = async (id) => {
     setBusyId(id);
     try {
@@ -74,7 +83,10 @@ export default function Catalog() {
         <input
           type="search"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setPage(1);
+          }}
           placeholder="Buscar pelo nome"
           className="w-full max-w-md px-4 py-2 mb-6 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
         />
@@ -88,7 +100,7 @@ export default function Catalog() {
         ) : (
           <>
             <div className="grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4">
-              {results.slice(0, MAX_RESULTS).map((s) => (
+              {visible.map((s) => (
                 <div key={s.id} className="bg-gray-800 shadow-lg rounded-xl p-3 border border-gray-700 flex flex-col">
                   <CoverImage
                     src={s.coverUrl}
@@ -111,10 +123,26 @@ export default function Catalog() {
                 </div>
               ))}
             </div>
-            {results.length > MAX_RESULTS && (
-              <p className="text-gray-400 text-sm mt-4">
-                Mostrando {MAX_RESULTS} de {results.length}. Refine a busca para ver os demais.
-              </p>
+            {totalPages > 1 && (
+              <nav className="flex items-center justify-center gap-4 mt-6 text-sm text-gray-300">
+                <button
+                  onClick={() => goTo(current - 1)}
+                  disabled={current === 1}
+                  className="px-3 py-2 rounded-md bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Anterior
+                </button>
+                <span>
+                  Página {current} de {totalPages} ({results.length} títulos)
+                </span>
+                <button
+                  onClick={() => goTo(current + 1)}
+                  disabled={current === totalPages}
+                  className="px-3 py-2 rounded-md bg-gray-700 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  Próxima
+                </button>
+              </nav>
             )}
           </>
         )}

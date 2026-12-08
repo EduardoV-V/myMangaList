@@ -6,7 +6,7 @@
 import { slugify } from "../../src/lib/prices.js";
 
 const pad = (n) => String(n).padStart(2, "0");
-const IGNORED = /^(box|kit)\b/i; // caixas e kits: não são volumes
+const IGNORED = /^(box|caixa|cole[cç][aã]o completa)\b|\b(kit|box especial|box completo)\b|\bvols?\.?\s*\d+\s*(ao?|e|-)\s*\d+\b/i; // caixas, kits, coleções e pacotes de vários volumes: não são volumes
 
 /**
  * "cHaInSaW_mAn" / "chainsaw man" -> "Chainsaw Man". Títulos já bem escritos (inclusive
@@ -76,7 +76,10 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
 
   for (const [id, { name, items }] of bySeries) {
     const numbered = new Map();
-    for (const p of items) if (p.volume != null && !numbered.has(p.volume)) numbered.set(p.volume, p);
+    // Capa variante / edição especial só valem se o volume comum não existir (a capa do volume é a comum).
+    for (const p of [...items].sort((a, b) => Number(!!a.variant) - Number(!!b.variant))) {
+      if (p.volume != null && !numbered.has(p.volume)) numbered.set(p.volume, p);
+    }
     const unnumbered = items.filter((p) => p.volume == null);
 
     let series = result[id];
