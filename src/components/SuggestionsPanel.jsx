@@ -8,7 +8,14 @@ import { ACTIONS_URL } from "../config-admin";
 
 const INPUT = "w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100 text-sm";
 
-function Card({ s, exists, onDone }) {
+/** Agrupa as sugestões que apontam para a mesma coleção, mantendo a ordem de chegada. */
+const groupByTarget = (items) => {
+  const groups = new Map();
+  for (const s of items) groups.set(s.targetId, [...(groups.get(s.targetId) ?? []), s]);
+  return [...groups];
+};
+
+function Card({ s, catalogIds, others, onDone }) {
   const [current, setCurrent] = useState(undefined); // undefined: carregando; null: não existe no catálogo
   const [title, setTitle] = useState(s.title);
   const [coverUrl, setCoverUrl] = useState(s.coverUrl);
@@ -16,9 +23,10 @@ function Card({ s, exists, onDone }) {
   const [price, setPrice] = useState(formatNumberForInput(s.coverPrice));
   const [volumes, setVolumes] = useState(() => s.volumes.map((v, i) => ({ key: i, ...v })));
   const [busy, setBusy] = useState(false);
-
-  // Uma sugestão "nova" cujo id já existe no catálogo é tratada como correção dessa série.
-  const mode = s.kind === "edit" || exists ? "edit" : "new";
+  // Em qual série do catálogo aplicar. Você pode trocar (ex.: o usuário digitou "Witch Hat Atelier" e o catálogo
+  // tem "atelier-of-witch-hat"): se o id existe no catálogo é uma correção dessa série; se não, uma série nova.
+  const [target, setTarget] = useState(s.targetId);
+  const mode = catalogIds.has(target) ? "edit" : "new";
 
   useEffect(() => {
     let cancelled = false;
@@ -26,13 +34,14 @@ function Card({ s, exists, onDone }) {
       setCurrent(null);
       return;
     }
-    fetchCatalogSeries(s.targetId)
+    setCurrent(undefined);
+    fetchCatalogSeries(target)
       .then((series) => !cancelled && setCurrent(series))
       .catch(() => !cancelled && setCurrent(null));
     return () => {
       cancelled = true;
     };
-  }, [mode, s.targetId]);
+  }, [mode, target]);
 
   const ready = current !== undefined;
   // Edição de série que sumiu do catálogo: sem base para comparar, só dá para rejeitar.
@@ -48,11 +57,11 @@ function Card({ s, exists, onDone }) {
   const overlay = ready && !orphan ? makeOverlay(mode === "edit" ? current : null, edited) : null;
   const lines = ready ? describeOverlay(mode === "edit" ? current : null, overlay) : [];
 
-  const run = async (action) => {
+  const run = async (action, removed = [s.id]) => {
     setBusy(true);
     try {
       await action();
-      onDone(s.id);
+      onDone(removed);
     } catch (error) {
       console.error("Erro ao revisar sugestão:", error);
       alert("Não foi possível salvar a decisão.");
@@ -66,8 +75,11 @@ function Card({ s, exists, onDone }) {
         <span className={`px-2 py-1 rounded font-bold ${mode === "edit" ? "bg-yellow-700" : "bg-green-700"}`}>
           {mode === "edit" ? `Correção de «${current?.title ?? s.targetId}»` : "Nova coleção"}
         </span>
-        {s.kind === "new" && exists && <span className="text-yellow-400 ml-2">já existe «{s.targetId}» no catálogo</span>}
       </p>
+      <label className="block text-xs text-gray-400 mb-3">
+        Aplicar em (id da série no catálogo; um id novo cria uma série nova)
+        <input className={`${INPUT} mt-1`} list="catalog-ids" value={target} onChange={(e) => setTarget(e.target.value.trim())} />
+      </label>
       <div className="flex gap-4 flex-wrap">
         {mode === "edit" && current && (
           <div className="text-center text-xs text-gray-400">
@@ -121,11 +133,25 @@ function Card({ s, exists, onDone }) {
       <div className="flex gap-3 mt-3">
         <button
           disabled={busy || !overlay}
-          onClick={() => run(() => approveSuggestion(s.id, { targetId: s.targetId, mode, overlay }))}
+          onClick={() => run(() => approveSuggestion(s.id, { targetId: target, mode, overlay }))}
           className="px-4 py-2 rounded-md bg-green-700 hover:bg-green-600 text-white text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Aceitar
         </button>
+        {others.length > 0 && (
+          <button
+            disabled={busy || !overlay}
+            onClick={() =>
+              run(async () => {
+                await approveSuggestion(s.id, { targetId: target, mode, overlay });
+                await Promise.all(others.map((o) => rejectSuggestion(o.id)));
+              }, [s.id, ...others.map((o) => o.id)])
+            }
+            className="px-4 py-2 rounded-md bg-green-900 hover:bg-green-800 text-white text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            Aceitar e rejeitar as outras {others.length}
+          </button>
+        )}
         <button
           disabled={busy}
           onClick={() => run(() => rejectSuggestion(s.id))}
@@ -156,9 +182,9 @@ export default function SuggestionsPanel({ onCount }) {
       });
   }, [onCount]);
 
-  const done = (id) =>
+  const done = (removed) =>
     setItems((prev) => {
-      const next = prev.filter((x) => x.id !== id);
+      const next = prev.filter((x) => !removed.includes(x.id));
       onCount?.(next.length);
       return next;
     });
@@ -179,11 +205,27 @@ export default function SuggestionsPanel({ onCount }) {
       {items.length === 0 ? (
         <p className="text-gray-400">Nenhuma sugestão pendente.</p>
       ) : (
-        <ul className="space-y-4">
-          {items.map((s) => (
-            <Card key={s.id} s={s} exists={ids.has(s.targetId)} onDone={done} />
+        <div className="space-y-6">
+          <datalist id="catalog-ids">
+            {[...ids].map((id) => (
+              <option key={id} value={id} />
+            ))}
+          </datalist>
+          {groupByTarget(items).map(([targetId, group]) => (
+            <section key={targetId} className={group.length > 1 ? "border-l-4 border-yellow-600 pl-3" : ""}>
+              {group.length > 1 && (
+                <p className="text-sm text-yellow-400 mb-2">
+                  {group.length} usuários sugeriram «{targetId}». Compare e aceite uma; "Aceitar e rejeitar as outras" fecha o grupo.
+                </p>
+              )}
+              <ul className="space-y-4">
+                {group.map((s) => (
+                  <Card key={s.id} s={s} catalogIds={ids} others={group.filter((o) => o.id !== s.id)} onDone={done} />
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
