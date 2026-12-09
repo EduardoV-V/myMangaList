@@ -47,3 +47,24 @@ test("produto da NewPOP (Loja Integrada, HTML real resumido)", () => {
   });
   assert.equal(productFromLojaIntegrada("<html></html>", "x"), null);
 });
+
+test("parseVolumeTitle: pré-venda, extras, autor entre parênteses e numeral romano", () => {
+  const cases = [
+    ["Mo Dao Zu Shi: O Fundador da Cultivação Demoníaca - Livro 5 (com Itens Exclusivos 1, 2, 3, 4 e 5)", "Mo Dao Zu Shi: O Fundador da Cultivação Demoníaca", 5, true],
+    ["Re:Zero – Começando uma Vida em Outro Mundo - Livro 01 (Pré-venda reimpressão)", "Re:Zero – Começando uma Vida em Outro Mundo", 1, true],
+    ["Canção do Amanhecer: Volume 5 (Pré-venda)", "Canção do Amanhecer", 5, true],
+    ["Devilman vol. 2 (Edição Histórica) com marcador de página", "Devilman", 2, true],
+    ["Divina Comédia: Volume 2 (Go Nagai)", "Divina Comédia", 2, false],
+    ["Happy Magical Nirvana (Volume Único) (Pré-venda)", "Happy Magical Nirvana", null, true],
+    ["Links (Volume Único com Postal)", "Links", null, false],
+    ["Semantic Error: Livro 2 (acompanha Livreto)", "Semantic Error", 2, true],
+    ["Sword Art Online: Unital RIng II Vol. 23", "Sword Art Online: Unital RIng", 23, false],
+    ["Série Final II Vol. 1", "Série Final II", 1, false], // recomeço da numeração: continua sendo outra coleção
+  ];
+  for (const [title, series, volume, variant] of cases) {
+    const r = parseVolumeTitle(title);
+    assert.equal(r.series, series, title);
+    assert.equal(r.volume, volume, title);
+    assert.equal(Boolean(r.variant), variant, title);
+  }
+});

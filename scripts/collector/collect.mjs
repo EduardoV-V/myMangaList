@@ -184,38 +184,59 @@ async function discoverNewpop() {
 }
 
 /** Companhia das Letras: cada página da listagem já traz os produtos; não há pedido por produto. */
+// A página da categoria pode ignorar ?page= (o site refaz a busca no navegador). Se a página N
+// não trouxer produtos novos, tenta a rota de busca /s, que o servidor monta com o mesmo filtro.
+const companhiaPageUrl = (base, n, mode) =>
+  mode === 1 ? `${new URL(base).origin}/s?q=&${base.split("?")[1]}&page=${n}` : `${base}&page=${n}`;
+
 async function discoverCompanhia(base) {
-  if (fresh(base)) {
+  const total0 = state.totals?.[base];
+  const got0 = Object.keys(state.products).length;
+  // Listagens antigas guardaram só a 1ª página: sem o total registrado, refaz.
+  if (fresh(base) && total0 && got0 >= total0 * 0.9) {
     console.log(`Companhia das Letras: listagem de ${state.discovered[base].slice(0, 10)} ainda vale (use --rediscover para refazer)`);
     return;
   }
+  delete state.discovered[base];
   const add = (items) => {
+    let novos = 0;
     for (const item of items) {
+      if (!(item.sourceUrl in state.products)) novos++;
       state.products[item.sourceUrl] = item;
       state.listed[item.sourceUrl] = true;
     }
+    return novos;
   };
   let cursor = state.cursor[base];
   if (!cursor) {
-    const first = await request(`${base}&page=0`, companhiaListing);
+    const first = await request(companhiaPageUrl(base, 0, 0), companhiaListing);
     if (!first || first === LIMIT) {
       if (first === null) console.log("A página não trouxe a listagem (formato mudou?).");
       return;
     }
     add(first.items);
-    cursor = state.cursor[base] = { next: 1, pages: Math.ceil(first.total / Math.max(first.items.length, 1)), total: first.total };
+    cursor = state.cursor[base] = { next: 1, pages: Math.ceil(first.total / Math.max(first.items.length, 1)), total: first.total, mode: 0 };
     console.log(`Companhia das Letras: ${first.total} produtos em ${cursor.pages} página(s)`);
   }
   while (cursor.next < cursor.pages) {
-    const page = await request(`${base}&page=${cursor.next}`, companhiaListing);
+    const page = await request(companhiaPageUrl(base, cursor.next, cursor.mode), companhiaListing);
     if (page === LIMIT || page === undefined) return; // retoma desta página na próxima execução
     if (page === null) throw new Error(`A página ${cursor.next} não trouxe a listagem; formato mudou?`);
-    add(page.items);
+    if (add(page.items) === 0) {
+      if (cursor.mode === 0) {
+        console.log(`A página ${cursor.next} repetiu produtos já vistos; tentando a rota de busca (/s).`);
+        cursor.mode = 1;
+        continue;
+      }
+      throw new Error(`A página ${cursor.next} não trouxe produtos novos nem pela rota de busca: a paginação não avança. Veja o HTML dessa página e me envie.`);
+    }
     cursor.next++;
     maybeSave();
   }
   const got = Object.keys(state.products).length;
   console.log(`Companhia das Letras: ${got} produto(s) coletados de ${cursor.total} na listagem.`);
+  state.totals ??= {};
+  state.totals[base] = cursor.total;
   delete state.cursor[base];
   state.discovered[base] = new Date().toISOString();
 }
@@ -263,5 +284,6 @@ save();
 const pendingUrls = Object.keys(state.listed).filter((u) => !(u in state.products) && !(u in state.dead));
 const pending = pendingUrls.length;
 if (pending > 0 && pending <= 10) console.log("Pendentes:", pendingUrls.join(" "));
+if (pending > 0) console.log(`::warning::Coleta PARCIAL (${source}): ${pending} produto(s) ainda pendentes. Rode de novo para completar.`);
 console.log(`Feito: ${requests} pedido(s). Produtos coletados: ${Object.keys(state.products).length}.`);
 if (source !== "companhia" && via !== "sitemap") console.log(`Listados na categoria: ${Object.keys(state.listed).length}; pendentes: ${pending} (~${Math.ceil((pending * delay) / 60000)} min).`);

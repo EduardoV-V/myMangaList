@@ -60,7 +60,7 @@ if (!rebuild && (Object.keys(series).length < Object.keys(current).length || cou
 }
 const problems = validateCatalog(series);
 if (problems.length) throw new Error(`Catálogo incoerente, nada foi gravado:\n${problems.join("\n")}`);
-if (report.newSeries.length > maxNew) {
+if (!rebuild && report.newSeries.length > maxNew) {
   throw new Error(`${report.newSeries.length} séries novas (limite ${maxNew}). Confira o relatório ou use --max-new N.`);
 }
 

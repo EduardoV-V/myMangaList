@@ -18,13 +18,26 @@ export const decodeEntities = (text) =>
 export function parseVolumeTitle(title) {
   let clean = decodeEntities(title).replace(/[´`’‘]/g, "'").replace(/\s+/g, " ").trim();
 
-  // Variantes e edições especiais do mesmo volume ("(Capa Variante)", "- Edição Especial"): não são outro volume.
+  // Variantes, pré-venda e extras do mesmo volume ("(Capa Variante)", "(Pré-venda reimpressão)",
+  // "(com Itens Exclusivos 1, 2 e 3)", "com marcador de página", "(Edição Histórica)"): não são outro volume.
   let variant = false;
-  const tail = /(?:\s*[-–]\s*|\s*\(\s*|\s+)(capa variante(?: postal)?|sobrecapa variante|edi[cç][aã]o especial|com itens exclusivos|com marcador exclusivo)\s*\)?\s*$/i;
-  if (tail.test(clean)) {
+  const strip = (re) => {
+    if (!re.test(clean)) return;
     variant = true;
-    clean = clean.replace(tail, "").trim();
+    clean = clean.replace(re, " ").replace(/\s+/g, " ").trim().replace(/\s*[-–:]$/, "");
+  };
+  const EXTRA = "pr[eé][\\s-]?venda|reimpress[aã]o|capa variante|sobrecapa variante|edi[cç][aã]o (?:especial|hist[oó]rica|limitada|de colecionador)|(?:com|acompanha|inclui)\\b[^)]*|brinde|marcador|postais?|livreto|itens? exclusivos?";
+  for (let i = 0; i < 4; i++) {
+    const before = clean;
+    strip(new RegExp(`\\s*\\(\\s*(?:${EXTRA})[^)]*\\)`, "i")); // entre parênteses, em qualquer posição
+    strip(/(?:\s*[-–]\s*|\s+)(?:capa variante(?: postal)?|sobrecapa variante|edi[cç][aã]o especial|com itens exclusivos|com marcador exclusivo)\s*$/i);
+    strip(/\s+(?:com|acompanha)\s+(?:marcador|postais?|livreto|brinde|itens? exclusivos?)\b.*$/i); // sem parênteses
+    strip(/\s+pr[eé][\s-]?venda(?:\s+reimpress[aã]o)?\s*$/i);
+    if (clean === before) break;
   }
+  // Volume único: "(Volume Único)", "(Livro em Volume Único)", "(Livro)" no fim: sem número.
+  const single = /\s*[-–:]?\s*\((?:livro(?: em)? )?(?:volume )?[uú]nico[^)]*\)|\s*\(livro\)\s*$/i;
+  if (single.test(clean)) clean = clean.replace(single, "").trim();
 
   // "Dragon Ball Vol. 34 - Edição Definitiva (Capa Dura)": a edição faz parte do nome da série.
   let edition = "";
@@ -33,7 +46,17 @@ export function parseVolumeTitle(title) {
     clean = def[1].trim();
     edition = " Edição Definitiva";
   }
-  const done = (series, volume) => ({ series: series.trim() + edition, volume, ...(variant ? { variant } : {}) });
+  const ROMAN = { II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10 };
+  const done = (series, volume) => {
+    let name = series.trim();
+    // "Sword Art Online: Unital Ring II Vol. 23": o numeral romano marca a fase da série, não outra coleção.
+    const roman = name.match(/^(.*\S)\s+(II|III|IV|V|VI|VII|VIII|IX|X)$/i);
+    if (roman && volume != null && volume > ROMAN[roman[2].toUpperCase()]) name = roman[1];
+    return { series: name + edition, volume, ...(variant ? { variant } : {}) };
+  };
+  // "Divina Comédia: Volume 2 (Go Nagai)": o que vem entre parênteses depois do número é só informação extra.
+  const after = clean.match(/^(.*?(?:vol(?:ume)?\.?|v\.|#|livro)\s*0*\d+)\s*\([^)\d]*\)\s*$/i);
+  if (after) clean = after[1];
 
   const paren = clean.match(/^(.*?)\s*\((.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#|livro)\s*0*(\d+)\s*\)\s*$/i);
   if (paren && paren[1]) {

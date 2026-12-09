@@ -65,7 +65,13 @@ jobs:
 
       - name: Atualizar o catálogo e abrir o Pull Request
         run: |
-          node scripts/collector/merge-collected.mjs --write --max-new 2000
+          node scripts/collector/merge-collected.mjs --write --max-new 2000 --report "$RUNNER_TEMP/report.md"
+          # Enquanto houver produtos pendentes a coleta está incompleta: o PR fica como rascunho (PARCIAL).
+          PENDING=$(grep -oE '[0-9]+ ainda pendentes' "$RUNNER_TEMP/report.md" | grep -oE '[0-9]+' | head -1 || true)
+          PENDING=${PENDING:-0}
+          if [ "$PENDING" -gt 0 ]; then
+            echo "::warning::Coleta PARCIAL: $PENDING produto(s) ainda pendentes. O PR fica como rascunho; as próximas execuções completam."
+          fi
           if [ -z "$(git status --porcelain public/catalog)" ]; then
             echo "Catálogo sem mudanças."
             exit 0
@@ -76,8 +82,12 @@ jobs:
           git add public/catalog
           git commit -m "Catálogo: atualização automática da coleta"
           git push --force origin catalog-update
-          if ! gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
-            gh pr create --base "$BASE" --head catalog-update \
-              --title "Catálogo: atualização da coleta" \
-              --body "Gerado automaticamente pela coleta. Confira séries novas, volumes novos e valores de capa alterados antes de aprovar. Possíveis duplicatas aparecem no log da execução (arquivo scripts/collector/series-aliases.json)."
+          if [ "$PENDING" -gt 0 ]; then TITLE="Catálogo: atualização da coleta (PARCIAL: $PENDING pendentes)"; else TITLE="Catálogo: atualização da coleta"; fi
+          BODY="Gerado automaticamente pela coleta. Pendentes: $PENDING. Confira séries novas, volumes novos e valores de capa alterados antes de aprovar. Possíveis duplicatas aparecem no log da execução (arquivo scripts/collector/series-aliases.json)."
+          if gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr edit catalog-update --title "$TITLE" --body "$BODY"
+            if [ "$PENDING" -gt 0 ]; then gh pr ready catalog-update --undo || true; else gh pr ready catalog-update || true; fi
+          else
+            if [ "$PENDING" -gt 0 ]; then DRAFT="--draft"; else DRAFT=""; fi
+            gh pr create --base "$BASE" --head catalog-update $DRAFT --title "$TITLE" --body "$BODY"
           fi
