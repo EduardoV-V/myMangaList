@@ -105,7 +105,7 @@ test("paniniListing lê produtos e total da página de categoria", async () => {
 
 test("série parecida confirmada em series-separate entra normalmente", () => {
   const current = { "dragon-ball": { id: "dragon-ball", title: "Dragon Ball", type: "collection", coverUrl: "d", coverPriceCents: null, volumes: [] } };
-  const { series, report } = mergeProducts(current, [prod("Dragon Ball Super", 1, 3000)], {}, { separate: new Set(["dragon-ball-super"]) });
+  const { series, report } = mergeProducts(current, [prod("Dragon Ball Super", 2, 3000)], {}, { separate: new Set(["dragon-ball-super"]) });
   assert.equal(series["dragon-ball-super"].volumes.length, 1);
   assert.deepEqual(report.review, []);
 });
@@ -179,4 +179,20 @@ test("merge: volumes com ' - NN' viram uma coleção; a variante não substitui 
   assert.equal(series["aoharaido-a-primavera-de-nossas-vidas"].volumes.length, 2);
   assert.equal(series.horimiya.volumes.find((v) => v.n === 17).coverUrl, "c-h17");
   assert.equal(report.skipped.length, 1);
+});
+
+test("merge: só o volume 01 é volume único; ganha outros volumes e vira coleção; sem número + 02 vira volume 1", () => {
+  const prod = (title, url) => ({ title, sourceUrl: url, coverUrl: `c-${url}`, priceCents: 1000, ...parseVolumeTitle(title) });
+  const first = mergeProducts({}, [prod("Look Back 01", "l1"), prod("Demon Slayer Artbook: Animê", "d0"), prod("Demon Slayer Artbook: Animê 02", "d2")], {});
+  assert.equal(first.series["look-back"].type, "single");
+  assert.equal(first.series["look-back"].coverUrl, "c-l1");
+  const art = first.series["demon-slayer-artbook-anime"];
+  assert.deepEqual(art.volumes.map((v) => v.n), [1, 2]);
+  assert.equal(art.coverUrl, "c-d0");
+  const next = mergeProducts(first.series, [prod("Look Back 01", "l1"), prod("Look Back 02", "l2")], {});
+  assert.equal(next.series["look-back"].type, "collection");
+  assert.deepEqual(next.series["look-back"].volumes.map((v) => v.n), [1, 2]);
+  assert.equal(next.series["look-back"].volumes[0].coverUrl, "c-l1");
+  assert.deepEqual(next.report.upgraded, ["look-back"]);
+  assert.deepEqual(validateCatalog(next.series), []);
 });

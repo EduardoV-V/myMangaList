@@ -57,7 +57,7 @@ export function validateCatalog(seriesById) {
  */
 export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set() } = {}) {
   const result = structuredClone(seriesById);
-  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], touched: new Set() };
+  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], upgraded: [], touched: new Set() };
   const bySeries = new Map();
 
   for (const p of products) {
@@ -80,7 +80,14 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
     for (const p of [...items].sort((a, b) => Number(!!a.variant) - Number(!!b.variant))) {
       if (p.volume != null && !numbered.has(p.volume)) numbered.set(p.volume, p);
     }
-    const unnumbered = items.filter((p) => p.volume == null);
+    let unnumbered = items.filter((p) => p.volume == null);
+    // "Artbook" + "Artbook 02": o item sem número é o volume 1 (só quando o 1 não existe).
+    if (numbered.size > 0 && !numbered.has(1) && unnumbered.length === 1) {
+      numbered.set(1, unnumbered[0]);
+      unnumbered = [];
+    }
+    // Um único volume 1 e mais nada é um volume único (a Panini chama obras de volume único de "01").
+    const onlyVolume1 = numbered.size === 1 && numbered.has(1) && unnumbered.length === 0;
 
     let series = result[id];
     const isNew = !series;
@@ -92,8 +99,9 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
         report.review.push({ id, title: name, similarTo: similar, volumes: numbered.size || unnumbered.length });
         continue;
       }
-      if (numbered.size === 0 && unnumbered.length === 1) {
-        series = { id, title: name, type: "single", coverUrl: unnumbered[0].coverUrl ?? "", coverPriceCents: null, volumes: [] };
+      if ((numbered.size === 0 && unnumbered.length === 1) || onlyVolume1) {
+        const only = onlyVolume1 ? numbered.get(1) : unnumbered[0];
+        series = { id, title: name, type: "single", coverUrl: only.coverUrl ?? "", coverPriceCents: null, volumes: [] };
       } else if (numbered.size > 0) {
         series = { id, title: name, type: "collection", coverUrl: "", coverPriceCents: null, volumes: [] };
       } else {
@@ -104,6 +112,13 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
       report.newSeries.push(id);
     }
     report.touched.add(id);
+
+    // Um volume único que ganhou outros volumes na coleta vira coleção (o item antigo passa a ser o volume 1).
+    if (series.type === "single" && numbered.size > 0 && !onlyVolume1) {
+      series.type = "collection";
+      series.volumes = [{ n: 1, title: `${series.title} #01`, coverUrl: series.coverUrl ?? "" }];
+      report.upgraded.push(id);
+    }
 
     if (series.type === "collection") {
       const have = new Set(series.volumes.map((v) => Number(v.n)));
@@ -156,6 +171,7 @@ export function formatReport(report, { products = 0, pending = null } = {}) {
     for (const r of report.review) lines.push(`- \`${r.id}\` (${r.volumes} item/volume) parece com ${r.similarTo.map((s) => `\`${s}\``).join(", ")}`);
   }
   if (report.noVolume1.length) lines.push("", `## Séries novas sem o volume 1 coletado (capa provisória)`, "", report.noVolume1.map((id) => `- \`${id}\``).join("\n"));
+  if (report.upgraded.length) lines.push("", `## Volumes únicos que viraram coleção (apareceram outros volumes)`, "", report.upgraded.map((id) => `- \`${id}\``).join("\n"));
   if (report.priceChanges.length) lines.push("", "## Valores de capa alterados (centavos)", "", ...report.priceChanges.slice(0, 40).map((c) => `- \`${c.id}\`: ${c.from} -> ${c.to}`));
   if (report.skipped.length) lines.push("", `Ignorados: ${report.skipped.length} (ex.: ${report.skipped.slice(0, 5).join("; ")})`);
   return lines.join("\n") + "\n";
