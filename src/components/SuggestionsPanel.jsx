@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import CoverImage from "./CoverImage";
 import { approveSuggestion, fetchPendingSuggestions, rejectSuggestion } from "../data/suggestions";
 import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
+import { formatNumberForInput, parsePrice } from "../lib/prices";
 import { describeOverlay, makeOverlay } from "../lib/suggestion";
 import { ACTIONS_URL } from "../config-admin";
 
@@ -11,6 +12,9 @@ function Card({ s, exists, onDone }) {
   const [current, setCurrent] = useState(undefined); // undefined: carregando; null: não existe no catálogo
   const [title, setTitle] = useState(s.title);
   const [coverUrl, setCoverUrl] = useState(s.coverUrl);
+  const [type, setType] = useState(s.type);
+  const [price, setPrice] = useState(formatNumberForInput(s.coverPrice));
+  const [volumes, setVolumes] = useState(() => s.volumes.map((v, i) => ({ key: i, ...v })));
   const [busy, setBusy] = useState(false);
 
   // Uma sugestão "nova" cujo id já existe no catálogo é tratada como correção dessa série.
@@ -33,7 +37,15 @@ function Card({ s, exists, onDone }) {
   const ready = current !== undefined;
   // Edição de série que sumiu do catálogo: sem base para comparar, só dá para rejeitar.
   const orphan = ready && mode === "edit" && current === null;
-  const overlay = ready && !orphan ? makeOverlay(mode === "edit" ? current : null, { ...s, title, coverUrl }) : null;
+  // Versão final: o que você editou aqui vale no lugar do que o usuário enviou (volumes repetidos: vale o primeiro).
+  const finalVolumes = [...new Map(
+    volumes.filter((v) => Number.isInteger(Number(v.n)) && Number(v.n) > 0).map((v) => [Number(v.n), { n: Number(v.n), title: v.title, coverUrl: v.coverUrl }])
+  ).values()];
+  const edited = { title, coverUrl, type, coverPrice: parsePrice(price), volumes: type === "single" ? [] : finalVolumes };
+  const setVolume = (key, field, value) => setVolumes((prev) => prev.map((v) => (v.key === key ? { ...v, [field]: value } : v)));
+  const addVolume = () =>
+    setVolumes((prev) => [...prev, { key: Math.max(-1, ...prev.map((v) => v.key)) + 1, n: Math.max(0, ...prev.map((v) => Number(v.n) || 0)) + 1, title: "", coverUrl: "" }]);
+  const overlay = ready && !orphan ? makeOverlay(mode === "edit" ? current : null, edited) : null;
   const lines = ready ? describeOverlay(mode === "edit" ? current : null, overlay) : [];
 
   const run = async (action) => {
@@ -70,10 +82,14 @@ function Card({ s, exists, onDone }) {
         <div className="grow min-w-60 space-y-2">
           <input className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Nome" />
           <input className={INPUT} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} aria-label="Link da capa" />
-          <p className="text-xs text-gray-400">
-            {s.type === "single" ? "Volume único" : `${s.volumes.length} volume(s) enviados`}
-            {s.note && <span className="block text-gray-300 mt-1">Nota do usuário: {s.note}</span>}
-          </p>
+          <div className="flex gap-2">
+            <select className={INPUT} value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo">
+              <option value="collection">Coleção (vários volumes)</option>
+              <option value="single">Volume único</option>
+            </select>
+            <input className={INPUT} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Valor de capa (ex: 34,90)" aria-label="Valor de capa" />
+          </div>
+          {s.note && <p className="text-xs text-gray-300">Nota do usuário: {s.note}</p>}
           {!ready && <p className="text-xs text-gray-400">Comparando com o catálogo...</p>}
           {orphan && <p className="text-xs text-red-400">A série não existe mais no catálogo.</p>}
           {ready && !orphan && (
@@ -83,6 +99,25 @@ function Card({ s, exists, onDone }) {
           )}
         </div>
       </div>
+      {type === "collection" && (
+        <details className="mt-3">
+          <summary className="cursor-pointer text-sm text-gray-300">Volumes ({finalVolumes.length}): editar antes de aceitar</summary>
+          <div className="space-y-2 mt-2">
+            {volumes.map((v) => (
+              <div key={v.key} className="grid grid-cols-[4rem_1fr_1fr_auto] gap-2 items-center">
+                <input className={INPUT} type="number" min="1" value={v.n} onChange={(e) => setVolume(v.key, "n", e.target.value)} aria-label="Número do volume" />
+                <input className={INPUT} value={v.title} onChange={(e) => setVolume(v.key, "title", e.target.value)} placeholder="Nome" aria-label="Nome do volume" />
+                <input className={INPUT} value={v.coverUrl} onChange={(e) => setVolume(v.key, "coverUrl", e.target.value)} placeholder="Link da capa" aria-label="Capa do volume" />
+                <button onClick={() => setVolumes((prev) => prev.filter((x) => x.key !== v.key))} className="text-red-400 hover:text-red-300 text-sm" aria-label="Remover volume">
+                  Remover
+                </button>
+              </div>
+            ))}
+            <button onClick={addVolume} className="px-3 py-1 rounded-md bg-gray-700 hover:bg-gray-600 text-sm">+ Volume</button>
+            <p className="text-xs text-gray-500">Remover aqui só tira o volume desta sugestão; volumes que já estão no catálogo nunca são apagados.</p>
+          </div>
+        </details>
+      )}
       <div className="flex gap-3 mt-3">
         <button
           disabled={busy || !overlay}
