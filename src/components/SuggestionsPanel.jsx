@@ -1,0 +1,155 @@
+import { useEffect, useState } from "react";
+import CoverImage from "./CoverImage";
+import { approveSuggestion, fetchPendingSuggestions, rejectSuggestion } from "../data/suggestions";
+import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
+import { describeOverlay, makeOverlay } from "../lib/suggestion";
+import { ACTIONS_URL } from "../config-admin";
+
+const INPUT = "w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100 text-sm";
+
+function Card({ s, exists, onDone }) {
+  const [current, setCurrent] = useState(undefined); // undefined: carregando; null: não existe no catálogo
+  const [title, setTitle] = useState(s.title);
+  const [coverUrl, setCoverUrl] = useState(s.coverUrl);
+  const [busy, setBusy] = useState(false);
+
+  // Uma sugestão "nova" cujo id já existe no catálogo é tratada como correção dessa série.
+  const mode = s.kind === "edit" || exists ? "edit" : "new";
+
+  useEffect(() => {
+    let cancelled = false;
+    if (mode === "new") {
+      setCurrent(null);
+      return;
+    }
+    fetchCatalogSeries(s.targetId)
+      .then((series) => !cancelled && setCurrent(series))
+      .catch(() => !cancelled && setCurrent(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, s.targetId]);
+
+  const ready = current !== undefined;
+  // Edição de série que sumiu do catálogo: sem base para comparar, só dá para rejeitar.
+  const orphan = ready && mode === "edit" && current === null;
+  const overlay = ready && !orphan ? makeOverlay(mode === "edit" ? current : null, { ...s, title, coverUrl }) : null;
+  const lines = ready ? describeOverlay(mode === "edit" ? current : null, overlay) : [];
+
+  const run = async (action) => {
+    setBusy(true);
+    try {
+      await action();
+      onDone(s.id);
+    } catch (error) {
+      console.error("Erro ao revisar sugestão:", error);
+      alert("Não foi possível salvar a decisão.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="bg-gray-800 border border-gray-700 rounded-lg p-4">
+      <p className="text-xs mb-3">
+        <span className={`px-2 py-1 rounded font-bold ${mode === "edit" ? "bg-yellow-700" : "bg-green-700"}`}>
+          {mode === "edit" ? `Correção de «${current?.title ?? s.targetId}»` : "Nova coleção"}
+        </span>
+        {s.kind === "new" && exists && <span className="text-yellow-400 ml-2">já existe «{s.targetId}» no catálogo</span>}
+      </p>
+      <div className="flex gap-4 flex-wrap">
+        {mode === "edit" && current && (
+          <div className="text-center text-xs text-gray-400">
+            Atual
+            <CoverImage src={current.coverUrl} alt="capa atual" className="w-28 h-40 object-cover rounded mt-1" />
+          </div>
+        )}
+        <div className="text-center text-xs text-gray-400">
+          Sugerida
+          <CoverImage src={coverUrl} alt="capa sugerida" className="w-28 h-40 object-cover rounded mt-1" />
+        </div>
+        <div className="grow min-w-60 space-y-2">
+          <input className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Nome" />
+          <input className={INPUT} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} aria-label="Link da capa" />
+          <p className="text-xs text-gray-400">
+            {s.type === "single" ? "Volume único" : `${s.volumes.length} volume(s) enviados`}
+            {s.note && <span className="block text-gray-300 mt-1">Nota do usuário: {s.note}</span>}
+          </p>
+          {!ready && <p className="text-xs text-gray-400">Comparando com o catálogo...</p>}
+          {orphan && <p className="text-xs text-red-400">A série não existe mais no catálogo.</p>}
+          {ready && !orphan && (
+            <ul className="text-xs text-gray-200 list-disc pl-4">
+              {lines.length ? lines.map((l) => <li key={l}>{l}</li>) : <li>Nenhuma diferença em relação ao catálogo.</li>}
+            </ul>
+          )}
+        </div>
+      </div>
+      <div className="flex gap-3 mt-3">
+        <button
+          disabled={busy || !overlay}
+          onClick={() => run(() => approveSuggestion(s.id, { targetId: s.targetId, mode, overlay }))}
+          className="px-4 py-2 rounded-md bg-green-700 hover:bg-green-600 text-white text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed"
+        >
+          Aceitar
+        </button>
+        <button
+          disabled={busy}
+          onClick={() => run(() => rejectSuggestion(s.id))}
+          className="px-4 py-2 rounded-md bg-gray-700 hover:bg-gray-600 text-sm disabled:opacity-40"
+        >
+          Rejeitar
+        </button>
+      </div>
+    </li>
+  );
+}
+
+export default function SuggestionsPanel({ onCount }) {
+  const [items, setItems] = useState(null);
+  const [ids, setIds] = useState(new Set());
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    Promise.all([fetchPendingSuggestions(), fetchCatalogIndex()])
+      .then(([list, index]) => {
+        setItems(list);
+        setIds(new Set(index.map((e) => e.id)));
+        onCount?.(list.length);
+      })
+      .catch((error) => {
+        console.error("Erro ao carregar sugestões:", error);
+        setFailed(true);
+      });
+  }, [onCount]);
+
+  const done = (id) =>
+    setItems((prev) => {
+      const next = prev.filter((x) => x.id !== id);
+      onCount?.(next.length);
+      return next;
+    });
+
+  if (failed) return <p className="text-red-400">Não foi possível carregar as sugestões. Confira as regras do Firestore.</p>;
+  if (!items) return <p className="text-gray-400">Carregando...</p>;
+  return (
+    <div>
+      <p className="text-sm text-gray-400 mb-4">
+        Aceitar só registra a decisão. O catálogo é atualizado e publicado todo dia de madrugada, ou agora em{" "}
+        {ACTIONS_URL ? (
+          <a className="text-blue-400 underline" href={ACTIONS_URL} target="_blank" rel="noreferrer">Publicar agora (Run workflow)</a>
+        ) : (
+          "Actions › Curadoria do catálogo › Run workflow"
+        )}
+        .
+      </p>
+      {items.length === 0 ? (
+        <p className="text-gray-400">Nenhuma sugestão pendente.</p>
+      ) : (
+        <ul className="space-y-4">
+          {items.map((s) => (
+            <Card key={s.id} s={s} exists={ids.has(s.targetId)} onDone={done} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

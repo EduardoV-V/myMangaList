@@ -13,7 +13,8 @@
     "catalog:merge": "node scripts/collector/merge-collected.mjs",
     "catalog:rebuild": "node scripts/collector/merge-collected.mjs --rebuild --max-new 5000",
     "library:backup": "node scripts/library-backup.mjs",
-    "test:collector": "node --test scripts/collector/robots.test.mjs scripts/collector/http.test.mjs scripts/collector/normalize.test.mjs scripts/collector/catalog.test.mjs",
+    "curation:apply": "node scripts/curation/sync.mjs --local",
+    "test:collector": "node --test scripts/collector/curation.test.mjs scripts/collector/robots.test.mjs scripts/collector/http.test.mjs scripts/collector/normalize.test.mjs scripts/collector/catalog.test.mjs",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist"
   },

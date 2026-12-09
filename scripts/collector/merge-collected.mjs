@@ -9,6 +9,7 @@
 // Séries novas com nome parecido com uma existente ficam em espera (ver relatório).
 
 import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { applyCuration, readCuration } from "./curation.mjs";
 import { parseVolumeTitle } from "./normalize.mjs";
 import { buildIndex, formatIndex, formatReport, mergeProducts, validateCatalog } from "./merge.mjs";
 
@@ -45,7 +46,12 @@ products = products.map((p) => ({ ...p, ...parseVolumeTitle(p.title) }));
 if (rebuild && products.length === 0) throw new Error("--rebuild precisa dos dados coletados em data/collected/*.json.");
 products = products.sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl));
 
-const { series, report } = mergeProducts(current, products, aliases, { separate });
+const merged = mergeProducts(current, products, aliases, { separate });
+const { report } = merged;
+// As edições que você aprovou (data/curation.json) valem sempre, por cima da coleta.
+const curated = applyCuration(merged.series, readCuration());
+const series = curated.series;
+for (const id of curated.applied) report.touched.add(id);
 const count = (o) => Object.values(o).reduce((n, s) => n + (s.volumes?.length ?? 0), 0);
 
 // Proteções: o catálogo só cresce, precisa estar coerente, e uma coleta anormal não entra sem confirmação.

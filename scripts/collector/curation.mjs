@@ -1,0 +1,93 @@
+// Edições aprovadas por você (data/curation.json) aplicadas sobre o catálogo.
+// É reaplicado depois de toda coleta e de todo rebuild, então as correções nunca se perdem.
+//
+// Formato de data/curation.json:
+//   { "id-da-serie": { "title"?, "type"?, "coverUrl"?, "coverPriceCents"?, "volumes"?: { "12": { "title"?, "coverUrl"? } } } }
+// Série que não existe no catálogo é criada (precisa de title, type e coverUrl); a existente só recebe o que está no arquivo.
+
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { cleanText, isHttpUrl, MAX_TITLE } from "../../src/lib/suggestion.js";
+import { buildIndex, formatIndex, validateCatalog } from "./merge.mjs";
+
+const pad = (n) => String(n).padStart(2, "0");
+
+/** Junta um overlay novo ao arquivo de curadoria (volumes campo a campo). */
+export function mergeOverlay(curation, id, overlay) {
+  const old = curation[id] ?? {};
+  const { volumes: newVolumes = {}, ...fields } = overlay;
+  const volumes = { ...(old.volumes ?? {}) };
+  for (const [n, change] of Object.entries(newVolumes)) volumes[n] = { ...(volumes[n] ?? {}), ...change };
+  curation[id] = { ...old, ...fields, ...(Object.keys(volumes).length ? { volumes } : {}) };
+  return curation;
+}
+
+/** Aplica a curadoria. Não altera `series`; devolve { series, applied, skipped }. */
+export function applyCuration(series, curation) {
+  const result = structuredClone(series);
+  const applied = [];
+  const skipped = [];
+  for (const [id, entry] of Object.entries(curation ?? {})) {
+    let s = result[id];
+    if (!s) {
+      const title = cleanText(entry.title, MAX_TITLE);
+      if (!title || !isHttpUrl(entry.coverUrl) || !["single", "collection"].includes(entry.type)) {
+        skipped.push(`${id}: série inexistente e sem dados suficientes para criar`);
+        continue;
+      }
+      s = result[id] = { id, title, type: entry.type, coverUrl: entry.coverUrl, coverPriceCents: null, volumes: [] };
+    }
+    if (entry.title) s.title = cleanText(entry.title, MAX_TITLE) || s.title;
+    if (isHttpUrl(entry.coverUrl)) s.coverUrl = entry.coverUrl;
+    if (Number.isInteger(entry.coverPriceCents) && entry.coverPriceCents >= 0) s.coverPriceCents = entry.coverPriceCents;
+    if (entry.type === "collection" && s.type === "single") {
+      s.type = "collection";
+      s.volumes = [{ n: 1, title: `${s.title} #01`, coverUrl: s.coverUrl }];
+    }
+    if (s.type === "collection") {
+      for (const [key, change] of Object.entries(entry.volumes ?? {})) {
+        const n = Number(key);
+        if (!Number.isInteger(n) || n <= 0 || n >= 1000) continue;
+        let v = s.volumes.find((x) => Number(x.n) === n);
+        if (!v) s.volumes.push((v = { n, title: `${s.title} #${pad(n)}`, coverUrl: "" }));
+        if (change.title) v.title = cleanText(change.title, 150) || v.title;
+        if (isHttpUrl(change.coverUrl)) v.coverUrl = change.coverUrl;
+      }
+      s.volumes.sort((a, b) => Number(a.n) - Number(b.n));
+      // A capa da coleção acompanha o volume 1, a menos que a curadoria tenha definido outra.
+      const first = s.volumes.find((v) => Number(v.n) === 1 && v.coverUrl);
+      if (first && entry.coverUrl === undefined) s.coverUrl = first.coverUrl;
+    }
+    applied.push(id);
+  }
+  return { series: result, applied, skipped };
+}
+
+export const readCuration = (path = "data/curation.json") => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
+export const writeCuration = (curation, path = "data/curation.json") => {
+  const sorted = Object.fromEntries(Object.entries(curation).sort(([a], [b]) => a.localeCompare(b)));
+  writeFileSync(path, JSON.stringify(sorted, null, 2) + "\n");
+};
+
+export function loadCatalog(dir = "public/catalog/manga") {
+  const series = {};
+  for (const file of readdirSync(`${dir}/series`)) {
+    const s = JSON.parse(readFileSync(`${dir}/series/${file}`, "utf8"));
+    series[s.id] = s;
+  }
+  return series;
+}
+
+/** Grava só o que mudou e refaz o index.json. */
+export function saveCatalog(before, after, dir = "public/catalog/manga") {
+  const problems = validateCatalog(after);
+  if (problems.length) throw new Error(`Catálogo incoerente, nada foi gravado:\n${problems.join("\n")}`);
+  let written = 0;
+  for (const [id, s] of Object.entries(after)) {
+    if (JSON.stringify(s) === JSON.stringify(before[id])) continue;
+    writeFileSync(`${dir}/series/${id}.json`, JSON.stringify(s));
+    written++;
+  }
+  for (const id of Object.keys(before)) if (!(id in after)) unlinkSync(`${dir}/series/${id}.json`);
+  writeFileSync(`${dir}/index.json`, formatIndex(buildIndex(after)));
+  return written;
+}

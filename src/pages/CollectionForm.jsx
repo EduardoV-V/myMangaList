@@ -8,7 +8,9 @@ import {
   removeCollection,
   updateCollection,
 } from "../data/collections";
+import { sendSuggestion } from "../data/suggestions";
 import { formatNumberForInput, parsePrice, slugify } from "../lib/prices";
+import { suggestionTarget } from "../lib/suggestion";
 
 const INPUT = "w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100";
 const LABEL = "block text-sm font-medium text-gray-300 mb-2";
@@ -23,6 +25,9 @@ export default function CollectionForm() {
 
   const [collectionType, setCollectionType] = useState("multi");
   const [saving, setSaving] = useState(false);
+  const [catalogId, setCatalogId] = useState(null);
+  const [suggest, setSuggest] = useState(false);
+  const [note, setNote] = useState("");
   const [formData, setFormData] = useState({
     title: "",
     coverUrl: "",
@@ -44,6 +49,7 @@ export default function CollectionForm() {
           volumes: data.volumes.map((v) => ({ ...v, pricePaid: formatNumberForInput(v.pricePaid) })),
         });
         setCollectionType(data.type === "single" ? "single" : "multi");
+        setCatalogId(data.catalogId ?? null);
       })
       .catch((error) => console.error("Erro ao carregar coleção:", error));
     return () => {
@@ -121,6 +127,14 @@ export default function CollectionForm() {
     try {
       if (id) await updateCollection(uid, id, data);
       else await createCollection(uid, data);
+      if (suggest) {
+        try {
+          await sendSuggestion(user, { ...data, catalogId }, note);
+        } catch (error) {
+          console.error("Erro ao enviar sugestão:", error);
+          alert(`A coleção foi salva, mas a sugestão não foi enviada: ${error.message}`);
+        }
+      }
       navigate("/");
     } catch (error) {
       console.error("Erro ao salvar coleção: ", error);
@@ -232,6 +246,31 @@ export default function CollectionForm() {
                 className={INPUT}
                 placeholder="Ex: 34,90"
               />
+            </div>
+
+            <div className="border border-gray-700 rounded-lg p-4 bg-gray-800">
+              <label className="flex items-center text-sm text-gray-200">
+                <input type="checkbox" checked={suggest} onChange={(e) => setSuggest(e.target.checked)} className="mr-2" />
+                Sugerir ao catálogo
+              </label>
+              {suggest && (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-gray-400">
+                    {suggestionTarget({ catalogId, title: formData.title }).kind === "edit"
+                      ? "Será enviada como CORREÇÃO desta coleção do catálogo (nome, capas e volumes que faltam)."
+                      : "Será enviada como NOVA coleção para o catálogo."}{" "}
+                    Só vão o nome, as capas e os volumes; seus volumes marcados e valores pagos não são enviados.
+                  </p>
+                  <input
+                    type="text"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    maxLength={500}
+                    className={INPUT}
+                    placeholder="Observação para o administrador (opcional)"
+                  />
+                </div>
+              )}
             </div>
 
             <div className="flex justify-between pt-4 border-t border-gray-700">

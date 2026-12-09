@@ -1,0 +1,74 @@
+# Aplica no catálogo as sugestões que você aprovou no painel de administração e publica o site.
+# - Roda todo dia de madrugada e quando você clicar em "Run workflow" (aba Actions).
+# - Lê as sugestões aprovadas no Firestore com uma conta de serviço (segredo FIREBASE_SERVICE_ACCOUNT).
+# - Grava data/curation.json e o catálogo na `main`, publica o site na branch gh-pages e marca as sugestões como aplicadas.
+# Requer: Settings > Actions > General > Workflow permissions = "Read and write permissions".
+
+name: Curadoria do catálogo
+
+on:
+  schedule:
+    - cron: "30 6 * * *" # 03:30 em Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: curadoria-catalogo
+  cancel-in-progress: false
+
+jobs:
+  curate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: |
+          npm ci
+          npm install --no-save firebase-admin
+
+      - name: Trazer as sugestões aprovadas e aplicar no catálogo
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/curation/sync.mjs
+
+      - name: Testar
+        run: npm run test:collector
+
+      - name: Gravar na main
+        id: commit
+        run: |
+          if [ -z "$(git status --porcelain data/curation.json public/catalog)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Nada novo para publicar."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/curation.json public/catalog
+          git commit -m "Catálogo: sugestões aprovadas"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar o site
+        if: steps.commit.outputs.changed == 'true'
+        run: |
+          npm run build
+          npx gh-pages -d dist -u "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>" \
+            -r "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+
+      - name: Marcar as sugestões como aplicadas
+        if: steps.commit.outputs.changed == 'true' || hashFiles('curation-ids.json') != ''
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/curation/sync.mjs --mark

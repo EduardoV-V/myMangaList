@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import SuggestionsPanel from "../components/SuggestionsPanel";
 import { deleteFeedback, fetchFeedback, fetchUsers, setFeedbackRead } from "../data/admin";
 
 const formatDate = (ts) => (ts?.toDate ? ts.toDate().toLocaleString("pt-BR") : "—");
@@ -9,6 +10,7 @@ export default function Admin() {
   const [users, setUsers] = useState([]);
   const [feedback, setFeedback] = useState([]);
   const [status, setStatus] = useState("loading");
+  const [pendingSuggestions, setPendingSuggestions] = useState(null);
 
   const load = useCallback(async () => {
     setStatus("loading");
@@ -57,6 +59,9 @@ export default function Admin() {
           <button className={tabClass("feedback")} onClick={() => setTab("feedback")}>
             Feedback{unread > 0 ? ` (${unread})` : ""}
           </button>
+          <button className={tabClass("suggestions")} onClick={() => setTab("suggestions")}>
+            Sugestões{pendingSuggestions > 0 ? ` (${pendingSuggestions})` : ""}
+          </button>
           <button className={tabClass("users")} onClick={() => setTab("users")}>
             Usuários ({users.length})
           </button>
@@ -64,6 +69,8 @@ export default function Admin() {
 
         {status === "loading" && <p className="text-gray-400">Carregando...</p>}
         {status === "error" && <p className="text-red-400">Não foi possível carregar. Confira as regras do Firestore.</p>}
+
+        {tab === "suggestions" && <SuggestionsPanel onCount={setPendingSuggestions} />}
 
         {status === "ready" && tab === "feedback" && (
           feedback.length === 0 ? (
