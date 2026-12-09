@@ -5,7 +5,8 @@
 //   { "id-da-serie": { "title"?, "type"?, "coverUrl"?, "coverPriceCents"?, "volumes"?: { "12": { "title"?, "coverUrl"? } } } }
 // Série que não existe no catálogo é criada (precisa de title, type e coverUrl); a existente só recebe o que está no arquivo.
 
-import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { cleanText, isHttpUrl, MAX_TITLE } from "../../src/lib/suggestion.js";
 import { buildIndex, formatIndex, validateCatalog } from "./merge.mjs";
 
@@ -65,6 +66,7 @@ export function applyCuration(series, curation) {
 export const readCuration = (path = "data/curation.json") => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 export const writeCuration = (curation, path = "data/curation.json") => {
   const sorted = Object.fromEntries(Object.entries(curation).sort(([a], [b]) => a.localeCompare(b)));
+  mkdirSync(dirname(path), { recursive: true }); // a pasta data/ pode não existir no repositório
   writeFileSync(path, JSON.stringify(sorted, null, 2) + "\n");
 };
 

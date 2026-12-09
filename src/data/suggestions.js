@@ -6,12 +6,20 @@ import { buildSuggestion } from "../lib/suggestion";
 /** Envia (ou substitui) a sugestão do usuário para este título. `collection` é o documento da biblioteca. */
 export async function sendSuggestion(user, library, note) {
   const s = buildSuggestion(library, note);
-  await setDoc(doc(db, "suggestions", `${user.uid}__${s.targetId}`), {
-    ...s,
-    uid: user.uid,
-    status: "pending",
-    createdAt: serverTimestamp(),
-  });
+  try {
+    await setDoc(doc(db, "suggestions", `${user.uid}__${s.targetId}`), {
+      ...s,
+      uid: user.uid,
+      status: "pending",
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    // As regras bloqueiam o reenvio enquanto a sugestão anterior está aceita e ainda não foi publicada.
+    if (error.code === "permission-denied") {
+      throw new Error("Sua sugestão anterior para este título já foi aceita e aguarda a publicação. Envie outra depois da próxima atualização do catálogo.");
+    }
+    throw error;
+  }
   return s;
 }
 
