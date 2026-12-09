@@ -66,6 +66,46 @@ service cloud.firestore {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
 
+    // Perfil compartilhável. userProfiles/{uid}: configurações completas, só o dono.
+    // profiles/{username}: página pública (qualquer pessoa lê um perfil pelo nome; ninguém lista todos).
+    // Perfil privado só pode ter nome, foto e banner. Um usuário tem um único nome (o de userProfiles).
+    match /userProfiles/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['username', 'visibility', 'avatarUrl', 'bannerUrl', 'bio', 'types', 'showcases', 'updatedAt'])
+        && request.resource.data.username is string
+        && request.resource.data.username.matches('^[a-z0-9_]{3,20}$')
+        && request.resource.data.visibility in ['public', 'private']
+        && request.resource.data.avatarUrl.size() <= 500
+        && request.resource.data.bannerUrl.size() <= 500
+        && request.resource.data.bio.size() <= 300
+        && request.resource.data.types.size() <= 12
+        && request.resource.data.showcases.size() <= 8;
+    }
+
+    match /profiles/{username} {
+      function validProfile() {
+        let d = request.resource.data;
+        return d.uid == request.auth.uid
+          && d.username == username
+          && username.matches('^[a-z0-9_]{3,20}$')
+          && !(username in ['admin', 'administrador', 'suporte', 'support', 'mymangalist', 'moderador', 'root', 'sistema', 'login', 'perfil', 'catalogo'])
+          && getAfter(/databases/$(database)/documents/userProfiles/$(request.auth.uid)).data.username == username
+          && d.visibility in ['public', 'private']
+          && d.avatarUrl.size() <= 500
+          && d.bannerUrl.size() <= 500
+          && (d.visibility == 'public'
+              ? d.keys().hasOnly(['uid', 'username', 'visibility', 'avatarUrl', 'bannerUrl', 'bio', 'types', 'showcases', 'updatedAt'])
+                && d.bio.size() <= 300 && d.types.size() <= 12 && d.showcases.size() <= 8
+              : d.keys().hasOnly(['uid', 'username', 'visibility', 'avatarUrl', 'bannerUrl', 'updatedAt']));
+      }
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null && validProfile();
+      allow update: if request.auth != null && ((resource.data.uid == request.auth.uid && validProfile()) || isAdmin());
+      allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
     // Quem tem documento aqui é administrador. O usuário só consegue consultar o
     // próprio; criar ou alterar é feito somente pelo console do Firebase.
     match /admins/{uid} {
@@ -73,3 +113,4 @@ service cloud.firestore {
     }
   }
 }
+
