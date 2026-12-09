@@ -33,3 +33,17 @@ export function looksLikeSeries(key, urls) {
   const slug = new URL(urls[0]).pathname.split("/").filter(Boolean)[0]?.toLowerCase();
   return urls.length > 1 || slug !== key;
 }
+
+// NewPOP: o sitemap traz também brindes (copos, moletom, bolsas, bonés) e endereços antigos ou quebrados.
+const NEWPOP_MERCH = /(^|-)(copo|balde|moletom|bolsa|decora|camiseta|caneca|ecobag)(-|$)|^bone-/i;
+
+/** A URL do sitemap da NewPOP parece um livro/mangá da loja (e não brinde ou endereço antigo)? */
+export function isNewpopProduct(url) {
+  const u = new URL(url);
+  if (u.hostname !== "www.lojanewpop.com.br") return false;
+  const parts = u.pathname.split("/").filter(Boolean);
+  // Há produtos com um código antes da barra ("/en36jsmgj-/nome-do-produto"): vale o último trecho.
+  const slug = parts.length === 2 && parts[0].endsWith("-") ? parts[1] : parts.length === 1 ? parts[0] : null;
+  if (!slug || /\.html$/i.test(slug) || /^none-*$/i.test(slug)) return false;
+  return !NEWPOP_MERCH.test(slug);
+}

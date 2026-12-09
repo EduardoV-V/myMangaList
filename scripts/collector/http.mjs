@@ -21,18 +21,27 @@ export class PoliteClient {
     if (this.hosts.has(host)) return this.hosts.get(host);
     const state = { robots: null, allowAll: false, denyAll: false, denyReason: "", last: 0 };
     this.hosts.set(host, state);
-    try {
-      const res = await this.#robotsResponse(`${origin}/robots.txt`, state);
-      if (res.status === 404 || res.status === 410) state.allowAll = true;
-      else if (res.ok) state.robots = parseRobots(await res.text());
-      else {
-        // Erro do servidor etc.: por prudência, não coleta.
-        state.denyAll = true;
-        state.denyReason = `robots.txt respondeu HTTP ${res.status}`;
+    let failure = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await this.#robotsResponse(`${origin}/robots.txt`, state);
+        failure = null;
+        if (res.status === 404 || res.status === 410) state.allowAll = true;
+        else if (res.ok) state.robots = parseRobots(await res.text());
+        else {
+          // Erro do servidor etc.: por prudência, não coleta.
+          state.denyAll = true;
+          state.denyReason = `robots.txt respondeu HTTP ${res.status}`;
+        }
+        break;
+      } catch (error) {
+        failure = error; // falha de rede pontual (ex.: "fetch failed"): tenta de novo
+        await sleep(5000);
       }
-    } catch (error) {
+    }
+    if (failure) {
       state.denyAll = true;
-      state.denyReason = `não foi possível ler o robots.txt (${error.message})`;
+      state.denyReason = `não foi possível ler o robots.txt (${failure.message})`;
     }
     return state;
   }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { groupKey, groupUrls, looksLikeSeries } from "./plan.mjs";
+import { groupKey, groupUrls, isNewpopProduct, looksLikeSeries } from "./plan.mjs";
+import { companhiaListing } from "./listing.mjs";
 import { buildIndex, cleanTitle, formatIndex, mergeProducts, validateCatalog } from "./merge.mjs";
 import { parseVolumeTitle } from "./normalize.mjs";
 
@@ -195,4 +196,43 @@ test("merge: só o volume 01 é volume único; ganha outros volumes e vira cole�
   assert.equal(next.series["look-back"].volumes[0].coverUrl, "c-l1");
   assert.deepEqual(next.report.upgraded, ["look-back"]);
   assert.deepEqual(validateCatalog(next.series), []);
+});
+
+test("parseVolumeTitle: 'Livro N' (light novels) e variantes da NewPOP", () => {
+  const p = parseVolumeTitle;
+  assert.deepEqual(p("Re:Zero - Livro 14"), { series: "Re:Zero", volume: 14 });
+  assert.deepEqual(p("Mo Dao Zu Shi: O Fundador da Cultivação Demoníaca - Livro 4 - Com Itens Exclusivos"), { series: "Mo Dao Zu Shi: O Fundador da Cultivação Demoníaca", volume: 4, variant: true });
+  assert.deepEqual(p("O Cara Que Estou a Fim Não é um Cara - Volume 1 (Sobrecapa Variante)"), { series: "O Cara Que Estou a Fim Não é um Cara", volume: 1, variant: true });
+  assert.deepEqual(p("Navillera - Volume 2 - Full Color"), { series: "Navillera", volume: 2 });
+  assert.deepEqual(p("Scott Pilgrim contra o mundo, vol.2"), { series: "Scott Pilgrim contra o mundo", volume: 2 });
+});
+
+test("NewPOP: só livros e mangás entram; brindes, endereços antigos e quebrados não", () => {
+  const ok = (slug) => isNewpopProduct(`https://www.lojanewpop.com.br/${slug}`);
+  assert.equal(ok("gto-volume-19"), true);
+  assert.equal(ok("en36jsmgj-/o-cara-que-estou-a-fim-nao-e-um-cara-volume-3"), true);
+  for (const bad of ["copo-oficial-newpop", "9hztrsb01-copo-oficial-a-voz-do-silencio-koe-no-katachi", "moletom-newpop", "bone-preto", "bolsa-boys-love-rosa", "decora-popchan-estrelas", "None----", "produto/no6-ed-01.html"]) {
+    assert.equal(ok(bad), false, bad);
+  }
+  assert.equal(isNewpopProduct("https://outra.com/gto-volume-19"), false);
+});
+
+test("Companhia das Letras: a listagem (JSON da página) vira produtos com preço de capa e capa limpa", () => {
+  const node = {
+    name: "Neon Genesis Evangelion: Collector's Edition - Vol. 01", slug: "9786555943412-neon-genesis-evangelion-collector-s-edition-vol--01-9353", gtin: "9786555943412",
+    brand: { name: "Quadrinhos na Cia" }, image: [{ url: "https://ciadasletras.vtexassets.com/arquivos/ids/1/capa.jpg?v=639192109393900000" }],
+    isVariantOf: { name: "Neon Genesis Evangelion: Collector&#39;s Edition - Vol. 01" },
+    offers: { lowPrice: 79.9, offers: [{ listPrice: 99.9, price: 79.9 }] },
+    specifications: [{ name: "Lançamento", value: "21/11/2005" }],
+  };
+  const data = { props: { pageProps: { data: { search: { products: { pageInfo: { totalCount: 41 }, edges: [{ node }, { node: { name: "", slug: "" } }] } } } } } };
+  const html = `<html><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(data)}</script></html>`;
+  const { total, items } = companhiaListing(html);
+  assert.equal(total, 41);
+  assert.deepEqual(items, [{
+    isbn: "9786555943412", title: "Neon Genesis Evangelion: Collector's Edition - Vol. 01", series: "Neon Genesis Evangelion: Collector's Edition", volume: 1,
+    priceCents: 9990, coverUrl: "https://ciadasletras.vtexassets.com/arquivos/ids/1/capa.jpg", releaseDate: "2005-11-21", publisher: "Quadrinhos na Cia",
+    sourceUrl: "https://www.companhiadasletras.com.br/9786555943412-neon-genesis-evangelion-collector-s-edition-vol--01-9353/p",
+  }]);
+  assert.equal(companhiaListing("<html></html>"), null);
 });

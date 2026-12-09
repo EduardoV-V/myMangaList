@@ -20,7 +20,7 @@ export function parseVolumeTitle(title) {
 
   // Variantes e edições especiais do mesmo volume ("(Capa Variante)", "- Edição Especial"): não são outro volume.
   let variant = false;
-  const tail = /\s*(?:[-–]\s*|\(\s*)(capa variante|edi[cç][aã]o especial)\s*\)?\s*$/i;
+  const tail = /(?:\s*[-–]\s*|\s*\(\s*|\s+)(capa variante(?: postal)?|sobrecapa variante|edi[cç][aã]o especial|com itens exclusivos|com marcador exclusivo)\s*\)?\s*$/i;
   if (tail.test(clean)) {
     variant = true;
     clean = clean.replace(tail, "").trim();
@@ -35,14 +35,14 @@ export function parseVolumeTitle(title) {
   }
   const done = (series, volume) => ({ series: series.trim() + edition, volume, ...(variant ? { variant } : {}) });
 
-  const paren = clean.match(/^(.*?)\s*\((.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)\s*\)\s*$/i);
+  const paren = clean.match(/^(.*?)\s*\((.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#|livro)\s*0*(\d+)\s*\)\s*$/i);
   if (paren && paren[1]) {
     const inner = paren[2].trim();
     const outer = inner ? paren[1].replace(/\s+\d{1,3}$/, "").trim() : paren[1].trim();
     return done([outer, inner].filter(Boolean).join(" "), Number(paren[3]));
   }
   // "Vol. 3", "Vol. 3 - Subtítulo", "Vol. 3: Subtítulo"
-  const m = clean.match(/^(.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#)\s*0*(\d+)(?:\s*[-–:]\s*.+)?$/i);
+  const m = clean.match(/^(.*?)[\s,:–-]*(?:vol(?:ume)?\.?|v\.|#|livro)\s*0*(\d+)(?:\s*[-–:]\s*.+)?$/i);
   if (m && m[1]) return done(m[1], Number(m[2]));
   // Número solto no fim, com ou sem separador: "Série 03", "Série - 03", "Série -13".
   const bare = clean.match(/^(.*[A-Za-zÀ-ÿ!?.)])[\s,:–-]+0*(\d{1,3})$/);
@@ -133,4 +133,29 @@ export function paniniVolumeLinks(html) {
   const pick = (label) =>
     html.match(new RegExp(`<span>${label}</span>\\s*<div class="volume-inner"><a href="([^"]+)"`))?.[1] ?? null;
   return { next: pick("Próximo volume"), latest: pick("Volume mais recente") };
+}
+
+/**
+ * Loja FastStore/VTEX (Companhia das Letras): cada item da listagem já traz nome, preço, capa e ISBN.
+ * listPrice é o preço de capa (o `price` pode ser promocional).
+ */
+export function productFromFaststore(node, origin) {
+  const title = decodeEntities(node?.isVariantOf?.name ?? node?.name ?? "").replace(/\s+/g, " ").trim();
+  if (!title || !node?.slug) return null;
+  const spec = (name) => node.specifications?.find((x) => x.name === name)?.value;
+  const [day, month, year] = String(spec("Lançamento") ?? "").split("/");
+  const offer = node.offers?.offers?.[0];
+  const { series, volume, variant } = parseVolumeTitle(title);
+  return {
+    isbn: /^\d{10,13}$/.test(node.gtin ?? "") ? node.gtin : null,
+    title,
+    series,
+    volume,
+    ...(variant ? { variant } : {}),
+    priceCents: toCents(offer?.listPrice ?? node.offers?.lowPrice),
+    coverUrl: node.image?.[0]?.url?.replace(/\?v=\d+$/, "") ?? null,
+    releaseDate: year ? `${year}-${month}-${day}` : null,
+    publisher: node.brand?.name ?? "Companhia das Letras",
+    sourceUrl: `${origin}/${node.slug}/p`,
+  };
 }

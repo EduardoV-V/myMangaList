@@ -6,7 +6,7 @@
 import { slugify } from "../../src/lib/prices.js";
 
 const pad = (n) => String(n).padStart(2, "0");
-const IGNORED = /^(box|caixa|cole[cç][aã]o completa)\b|\b(kit|box especial|box completo)\b|\bvols?\.?\s*\d+\s*(ao?|e|-)\s*\d+\b/i; // caixas, kits, coleções e pacotes de vários volumes: não são volumes
+const IGNORED = /^(box|caixa|cole[cç][aã]o|pacote)\b|\b(kit|combo|box especial|box completo)\b|\bvols?\.?\s*\d+\s*(ao?|e|-)\s*\d+\b/i; // caixas, kits, coleções e pacotes de vários volumes: não são volumes
 
 /**
  * "cHaInSaW_mAn" / "chainsaw man" -> "Chainsaw Man". Títulos já bem escritos (inclusive

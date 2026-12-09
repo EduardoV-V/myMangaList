@@ -1,7 +1,10 @@
-// Coleta mangás da Panini respeitando robots.txt e o intervalo mínimo entre pedidos.
-// Retoma de onde parou: o estado fica em data/collected/panini.json e só pedidos novos são feitos.
+// Coleta mangás das editoras respeitando robots.txt e o intervalo mínimo entre pedidos.
+// Retoma de onde parou: o estado de cada loja fica em data/collected/<loja>.json e só pedidos novos são feitos.
 //
-//   node scripts/collector/collect.mjs [--limit 200] [--delay 5000]
+//   node scripts/collector/collect.mjs [--source panini|newpop|companhia] [--limit 200] [--delay 5000]
+//     panini     categoria Planet Manga + sitemap (padrão)
+//     newpop     sitemap de produtos da lojanewpop.com.br, um produto por pedido (Crawl-delay de 10 s)
+//     companhia  listagem de mangás da Companhia das Letras: ~20 produtos por pedido, sem abrir cada produto
 //   node scripts/collector/collect.mjs --category https://panini.com.br/planet-manga/naruto
 //   node scripts/collector/collect.mjs --rediscover   (refaz a listagem da categoria antes de 7 dias)
 //   node scripts/collector/collect.mjs --no-sitemap   (não completa a categoria com volumes do sitemap)
@@ -15,9 +18,9 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { PoliteClient } from "./http.mjs";
 import { isSitemapIndex, sitemapLocs } from "./extract.mjs";
-import { paniniListing } from "./listing.mjs";
-import { productFromPanini } from "./normalize.mjs";
-import { groupKey, groupUrls, looksLikeSeries } from "./plan.mjs";
+import { companhiaListing, paniniListing } from "./listing.mjs";
+import { productFromLojaIntegrada, productFromPanini } from "./normalize.mjs";
+import { groupKey, groupUrls, isNewpopProduct, looksLikeSeries } from "./plan.mjs";
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
@@ -26,10 +29,19 @@ const arg = (name, fallback) => {
 const limit = Number(arg("limit", Infinity));
 const delay = Math.max(5000, Number(arg("delay", 5000))); // nunca abaixo de 5 s
 const via = arg("via", "category");
-const categories = arg("category", "https://panini.com.br/planet-manga").split(",");
+const source = arg("source", "panini");
+if (!["panini", "newpop", "companhia"].includes(source)) {
+  console.error(`--source inválido: ${source} (use panini, newpop ou companhia)`);
+  process.exit(1);
+}
+const NEWPOP_SITEMAP = "https://www.lojanewpop.com.br/sitemap.xml";
+// Ordenar por nome mantém a ordem estável entre as páginas (a ordem por relevância pode embaralhar).
+const COMPANHIA_LIST =
+  "https://www.companhiadasletras.com.br/manga-e-hq/manga?category-1=manga-e-hq&category-2=manga&fuzzy=0&operator=and&facets=category-1%2Ccategory-2%2Cfuzzy%2Coperator&sort=name_asc";
+const categories = arg("category", source === "companhia" ? COMPANHIA_LIST : "https://panini.com.br/planet-manga").split(",");
 const brands = arg("brands", "Planet Manga").split(",").map((b) => b.trim().toLowerCase());
 const SITEMAPS = ["https://panini.com.br/sitemap.xml", "https://panini.com.br/media/sitemap.xml"];
-const FILE = "data/collected/panini.json";
+const FILE = `data/collected/${source}.json`;
 
 const state = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
 state.groups ??= {}; // sitemap: série -> marca
@@ -77,7 +89,7 @@ async function request(url, parse) {
   }
 }
 
-const fetchProduct = (url) => request(url, (html) => productFromPanini(html, url));
+const fetchProduct = (url) => request(url, (html) => (source === "newpop" ? productFromLojaIntegrada(html, url) : productFromPanini(html, url)));
 const maybeSave = () => requests % 20 === 0 && save();
 
 const WEEK = 7 * 24 * 3600 * 1000;
@@ -146,12 +158,66 @@ async function complementFromSitemap() {
   console.log(`Sitemap: ${added} volume(s) de séries conhecidas que a categoria não listava`);
 }
 
-async function sitemapUrls(url) {
+async function sitemapUrls(url, only = null) {
   const xml = (await client.get(url)).text;
   if (!isSitemapIndex(xml)) return sitemapLocs(xml);
   const out = [];
-  for (const child of sitemapLocs(xml)) out.push(...(await sitemapUrls(child)));
+  for (const child of sitemapLocs(xml)) if (!only || only.test(child)) out.push(...(await sitemapUrls(child, only)));
   return out;
+}
+
+const fresh = (key) => {
+  const finished = Date.parse(state.discovered[key] ?? "");
+  return finished && Date.now() - finished < WEEK && !process.argv.includes("--rediscover");
+};
+
+/** NewPOP: todos os produtos do sitemap, menos brindes e endereços antigos. */
+async function discoverNewpop() {
+  if (fresh(NEWPOP_SITEMAP)) {
+    console.log(`NewPOP: lista de ${state.discovered[NEWPOP_SITEMAP].slice(0, 10)} ainda vale (use --rediscover para refazer)`);
+    return;
+  }
+  const urls = (await sitemapUrls(NEWPOP_SITEMAP, /\/sitemap\/product-/)).filter(isNewpopProduct);
+  for (const url of urls) state.listed[url] ??= true;
+  state.discovered[NEWPOP_SITEMAP] = new Date().toISOString();
+  console.log(`NewPOP: ${urls.length} produto(s) no sitemap`);
+}
+
+/** Companhia das Letras: cada página da listagem já traz os produtos; não há pedido por produto. */
+async function discoverCompanhia(base) {
+  if (fresh(base)) {
+    console.log(`Companhia das Letras: listagem de ${state.discovered[base].slice(0, 10)} ainda vale (use --rediscover para refazer)`);
+    return;
+  }
+  const add = (items) => {
+    for (const item of items) {
+      state.products[item.sourceUrl] = item;
+      state.listed[item.sourceUrl] = true;
+    }
+  };
+  let cursor = state.cursor[base];
+  if (!cursor) {
+    const first = await request(`${base}&page=0`, companhiaListing);
+    if (!first || first === LIMIT) {
+      if (first === null) console.log("A página não trouxe a listagem (formato mudou?).");
+      return;
+    }
+    add(first.items);
+    cursor = state.cursor[base] = { next: 1, pages: Math.ceil(first.total / Math.max(first.items.length, 1)), total: first.total };
+    console.log(`Companhia das Letras: ${first.total} produtos em ${cursor.pages} página(s)`);
+  }
+  while (cursor.next < cursor.pages) {
+    const page = await request(`${base}&page=${cursor.next}`, companhiaListing);
+    if (page === LIMIT || page === undefined) return; // retoma desta página na próxima execução
+    if (page === null) throw new Error(`A página ${cursor.next} não trouxe a listagem; formato mudou?`);
+    add(page.items);
+    cursor.next++;
+    maybeSave();
+  }
+  const got = Object.keys(state.products).length;
+  console.log(`Companhia das Letras: ${got} produto(s) coletados de ${cursor.total} na listagem.`);
+  delete state.cursor[base];
+  state.discovered[base] = new Date().toISOString();
 }
 
 async function viaSitemap() {
@@ -176,7 +242,17 @@ async function viaSitemap() {
   await fetchPending([...groups].filter(([k]) => isManga(k)).flatMap(([, list]) => list));
 }
 
-if (via === "sitemap") await viaSitemap();
+if (source === "newpop") {
+  try {
+    await discoverNewpop();
+  } catch (error) {
+    save();
+    throw error;
+  }
+  await fetchPending(Object.keys(state.listed));
+} else if (source === "companhia") {
+  for (const category of categories) await discoverCompanhia(category);
+} else if (via === "sitemap") await viaSitemap();
 else {
   for (const category of categories) await discoverCategory(category);
   if (!process.argv.includes("--no-sitemap")) await complementFromSitemap();
@@ -188,4 +264,4 @@ const pendingUrls = Object.keys(state.listed).filter((u) => !(u in state.product
 const pending = pendingUrls.length;
 if (pending > 0 && pending <= 10) console.log("Pendentes:", pendingUrls.join(" "));
 console.log(`Feito: ${requests} pedido(s). Produtos coletados: ${Object.keys(state.products).length}.`);
-if (via !== "sitemap") console.log(`Listados na categoria: ${Object.keys(state.listed).length}; pendentes: ${pending} (~${Math.ceil((pending * delay) / 60000)} min).`);
+if (source !== "companhia" && via !== "sitemap") console.log(`Listados na categoria: ${Object.keys(state.listed).length}; pendentes: ${pending} (~${Math.ceil((pending * delay) / 60000)} min).`);

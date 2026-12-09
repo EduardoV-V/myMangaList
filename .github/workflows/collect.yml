@@ -1,6 +1,5 @@
-# Coleta os mangás da Panini aos poucos, toda madrugada, e abre um Pull Request com o catálogo atualizado.
+# Coleta os mangás da Panini, da NewPOP e da Companhia das Letras aos poucos, toda madrugada, e abre um Pull Request com o catálogo atualizado.
 # - O estado da coleta fica na branch `collector-data` (um commit só, reescrito a cada execução).
-# - Enquanto a coleta não termina, o PR é aberto como RASCUNHO (não dá para mesclar por engano).
 # - Nada entra no catálogo sem você revisar e aprovar o PR.
 # - Requer: Configurações > Actions > Geral > "Allow GitHub Actions to create and approve pull requests".
 # - Sempre trabalha sobre a `main`: o código vem dela e o PR do catálogo é aberto contra ela.
@@ -48,8 +47,17 @@ jobs:
       - name: Restaurar o estado da coleta
         run: scripts/collector/ci-state.sh restore
 
-      - name: Coletar
-        run: node scripts/collector/collect.mjs --limit "$LIMIT" --delay "$DELAY"
+      # Cada loja tem estado e limite próprios; se uma falhar (ex.: robots.txt), as outras continuam.
+      - name: Coletar Panini
+        run: node scripts/collector/collect.mjs --source panini --limit "$LIMIT" --delay "$DELAY"
+
+      - name: Coletar NewPOP
+        if: always()
+        run: node scripts/collector/collect.mjs --source newpop --limit "$LIMIT" --delay "$DELAY"
+
+      - name: Coletar Companhia das Letras
+        if: always()
+        run: node scripts/collector/collect.mjs --source companhia --limit "$LIMIT" --delay "$DELAY"
 
       - name: Guardar o estado (mesmo se a coleta tiver parado)
         if: always()
@@ -57,26 +65,19 @@ jobs:
 
       - name: Atualizar o catálogo e abrir o Pull Request
         run: |
-          node scripts/collector/merge-collected.mjs --write --max-new 2000 --report relatorio.md
+          node scripts/collector/merge-collected.mjs --write --max-new 2000
           if [ -z "$(git status --porcelain public/catalog)" ]; then
             echo "Catálogo sem mudanças."
             exit 0
           fi
-          PENDING=$(node -e 'const s=require("./data/collected/panini.json");console.log(Object.keys(s.listed||{}).filter(u=>!(u in s.products)&&!(u in (s.dead||{}))).length)')
-          TITLE="Catálogo: atualização da coleta"
-          if [ "$PENDING" -gt 0 ]; then TITLE="$TITLE (PARCIAL: $PENDING produtos pendentes, não mesclar)"; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B catalog-update
           git add public/catalog
           git commit -m "Catálogo: atualização automática da coleta"
           git push --force origin catalog-update
-          if gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
-            gh pr edit catalog-update --title "$TITLE" --body-file relatorio.md
-          elif [ "$PENDING" -gt 0 ]; then
-            gh pr create --base "$BASE" --head catalog-update --draft --title "$TITLE" --body-file relatorio.md
-          else
-            gh pr create --base "$BASE" --head catalog-update --title "$TITLE" --body-file relatorio.md
+          if ! gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
+            gh pr create --base "$BASE" --head catalog-update \
+              --title "Catálogo: atualização da coleta" \
+              --body "Gerado automaticamente pela coleta. Confira séries novas, volumes novos e valores de capa alterados antes de aprovar. Possíveis duplicatas aparecem no log da execução (arquivo scripts/collector/series-aliases.json)."
           fi
-          # rascunho enquanto houver pendências; pronto para mesclar quando a coleta terminar
-          if [ "$PENDING" -gt 0 ]; then gh pr ready catalog-update --undo || true; else gh pr ready catalog-update || true; fi
