@@ -16,6 +16,7 @@ import {
 } from "@dnd-kit/sortable";
 import { useAuth } from "../auth/AuthContext";
 import { fetchCollections, saveOrder, saveVolumes } from "../data/collections";
+import { syncPublicProfile } from "../data/profiles";
 import { collectionTotal, formatPrice } from "../lib/prices";
 import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
 import CollectionModal from "../components/CollectionModal";
@@ -45,8 +46,11 @@ export default function Home() {
     async (force = false) => {
       setStatus("loading");
       try {
-        setCollections(await fetchCollections(uid, { force }));
+        const list = await fetchCollections(uid, { force });
+        setCollections(list);
         setStatus("ready");
+        // Mantém a página pública do perfil em dia (no máximo uma vez por hora; só grava se algo mudou).
+        syncPublicProfile(uid, list, { force }).catch((error) => console.error("Erro ao atualizar o perfil público:", error));
       } catch (error) {
         console.error("Erro ao carregar coleções:", error);
         setStatus("error");
@@ -117,6 +121,7 @@ export default function Home() {
             {user.email} ·{" "}
             <button className="hover:text-gray-300 underline" onClick={() => load(true)}>Sincronizar</button> ·{" "}
             <button className="hover:text-gray-300 underline" onClick={() => setShowFeedback(true)}>Avisar um problema</button> ·{" "}
+            <Link className="hover:text-gray-300 underline" to="/perfil">Meu perfil</Link> ·{" "}
             <Link className="hover:text-gray-300 underline" to="/conta">Minha conta</Link> ·{" "}
             {isAdmin && (
               <>

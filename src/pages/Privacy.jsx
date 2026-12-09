@@ -22,6 +22,8 @@ export default function Privacy() {
           <li><strong>E-mail e senha:</strong> usados para entrar. A senha é guardada pelo Firebase Authentication apenas como hash; nem o site nem o administrador conseguem ver a senha.</li>
           <li><strong>Suas coleções:</strong> títulos, volumes que você possui e valores que você informou pagar.</li>
           <li><strong>Perfil:</strong> e-mail, data de criação da conta e situação da conta.</li>
+          <li><strong>Perfil compartilhável (opcional):</strong> nome de usuário, foto, banner, bio e as vitrines que você ativar. Se o perfil for <em>privado</em>, só nome de usuário, foto e banner ficam visíveis para quem tiver o link. Se for <em>público</em>, qualquer pessoa com o link vê também o que você escolher exibir (como coleções favoritas e estatísticas). Você pode voltar para privado ou apagar o perfil a qualquer momento, e ele não é indexado por buscadores.</li>
+          <li><strong>Sugestões ao catálogo (opcional):</strong> nome, capas e volumes de uma coleção que você decidir sugerir; seus volumes marcados e valores pagos não são enviados.</li>
           <li><strong>Mensagens de feedback:</strong> o texto que você enviar, junto com seu e-mail e a data.</li>
           <li><strong>Armazenamento no navegador:</strong> cache das suas coleções e da sessão de login, para o site abrir mais rápido. Não usamos anúncios nem rastreadores de terceiros.</li>
         </ul>

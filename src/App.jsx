@@ -8,6 +8,8 @@ import Home from "./pages/Home";
 import Account from "./pages/Account";
 import Login from "./pages/Login";
 import Privacy from "./pages/Privacy";
+import Profile from "./pages/Profile";
+import ProfileEdit from "./pages/ProfileEdit";
 
 const Admin = lazy(() => import("./pages/Admin"));
 const Catalog = lazy(() => import("./pages/Catalog"));
@@ -20,6 +22,8 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<Login />} />
             <Route path="/privacidade" element={<Privacy />} />
+            <Route path="/u/:username" element={<Profile />} />
+            <Route path="/perfil" element={<RequireAuth><ProfileEdit /></RequireAuth>} />
             <Route path="/conta" element={<RequireAuth><Account /></RequireAuth>} />
             <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
             <Route path="/add-collection" element={<RequireAuth><CollectionForm /></RequireAuth>} />

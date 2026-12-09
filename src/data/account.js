@@ -15,21 +15,24 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "../firebase";
+import { deleteMyProfile, fetchMyProfile } from "./profiles";
 
 const iso = (ts) => (ts?.toDate ? ts.toDate().toISOString() : null);
 
 /** Tudo o que o serviço guarda sobre o usuário, em um objeto pronto para virar JSON. */
 export async function exportMyData(user) {
-  const [profile, library, feedback] = await Promise.all([
+  const [profile, library, feedback, publicProfile] = await Promise.all([
     getDoc(doc(db, "users", user.uid)),
     getDocs(collection(db, "users", user.uid, "library")),
     getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
+    fetchMyProfile(user.uid),
   ]);
   const profileData = profile.exists() ? profile.data() : null;
   return {
     exportedAt: new Date().toISOString(),
     email: user.email,
     profile: profileData && { ...profileData, createdAt: iso(profileData.createdAt) },
+    publicProfile,
     library: Object.fromEntries(library.docs.map((d) => [d.id, d.data()])),
     feedback: feedback.docs.map((d) => {
       const { createdAt, ...rest } = d.data();
@@ -57,6 +60,7 @@ export async function deleteMyAccount(user, password) {
     getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
   ]);
   await deleteAll([...library.docs, ...feedback.docs].map((d) => d.ref));
+  await deleteMyProfile(user.uid);
   await deleteDoc(doc(db, "users", user.uid));
   await deleteUser(user);
 }
