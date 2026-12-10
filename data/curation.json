@@ -1,4 +1,34 @@
 {
+  "chainsaw-man": {
+    "volumes": {
+      "12": {
+        "title": "Chainsaw Man #23",
+        "coverUrl": "https://d14d9vp3wdof84.cloudfront.net/image/589816272436/image_kka1v8naah1ql6l06qjt5d7425/-S897-FWEBP"
+      },
+      "13": {
+        "coverUrl": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcShFaC8xy4EDmjEQusWUvDu2uat8FiWmdsefAPzu_P1NTRzqCFkR2LDJADw&s=10"
+      },
+      "14": {
+        "coverUrl": "https://d14d9vp3wdof84.cloudfront.net/image/589816272436/image_ab790otabh5j50keajnrifo014/-S897-FWEBP"
+      },
+      "15": {
+        "title": "Chainsaw Man #24",
+        "coverUrl": "https://http2.mlstatic.com/D_NQ_NP_629030-MLA119869507122_112026-O.webp"
+      },
+      "16": {
+        "coverUrl": "https://m.media-amazon.com/images/I/71Og3tEPBTL.jpg"
+      },
+      "17": {
+        "coverUrl": "https://d14d9vp3wdof84.cloudfront.net/image/589816272436/image_8epmj0ukst0h5e4hev7g66a06m/-S265-FWEBP"
+      },
+      "18": {
+        "coverUrl": "https://d14d9vp3wdof84.cloudfront.net/image/589816272436/image_65frh9i4h55ihbv2tqnn37n40k/-S897-FWEBP"
+      },
+      "19": {
+        "coverUrl": "https://d14d9vp3wdof84.cloudfront.net/image/589816272436/image_vvfcj4736p5mj4bdsmkc5tra4b/-S897-FWEBP"
+      }
+    }
+  },
   "jojo-s-bizarre-adventure-parte-1-phantom-blood": {
     "coverUrl": "https://m.media-amazon.com/images/I/91XRYa+4cHL.jpg",
     "volumes": {
@@ -9,6 +39,12 @@
         "coverUrl": "https://m.media-amazon.com/images/I/91BmJuG99FL._AC_UF1000,1000_QL80_.jpg"
       }
     }
+  },
+  "jojo-s-bizarre-adventure-parte-7-steel-ball-run": {
+    "title": "Jojo's Bizarre Adventure Parte 7: Steel Ball Run"
+  },
+  "jojo-s-bizarre-adventure-parte-8-jojolion": {
+    "title": "Jojo's Bizarre Adventure Parte 8: Jojolion"
   },
   "kaguya-sama-love-is-war": {
     "coverUrl": "https://m.media-amazon.com/images/I/81+380N1RFL._AC_UF1000,1000_QL80_.jpg",
