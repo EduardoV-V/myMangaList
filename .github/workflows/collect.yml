@@ -64,6 +64,7 @@ jobs:
         run: scripts/collector/ci-state.sh save
 
       - name: Atualizar o catálogo e abrir o Pull Request
+        if: always()
         run: |
           node scripts/collector/merge-collected.mjs --write --max-new 2000 --report "$RUNNER_TEMP/report.md"
           # Enquanto houver produtos pendentes a coleta está incompleta: o PR fica como rascunho (PARCIAL).
