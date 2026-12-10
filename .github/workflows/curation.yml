@@ -68,7 +68,7 @@ jobs:
             -r "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
 
       - name: Marcar as sugestões como aplicadas
-        if: steps.commit.outputs.changed == 'true' || hashFiles('curation-ids.json') != ''
+        if: steps.commit.outputs.changed == 'true' || hashFiles('curation-ids.json') != '' || hashFiles('curation-edit-ids.json') != ''
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: node scripts/curation/sync.mjs --mark

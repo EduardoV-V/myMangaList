@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import CatalogEditor from "../components/CatalogEditor";
 import SuggestionsPanel from "../components/SuggestionsPanel";
 import { deleteFeedback, fetchFeedback, fetchUsers, setFeedbackRead } from "../data/admin";
 
@@ -62,6 +63,9 @@ export default function Admin() {
           <button className={tabClass("suggestions")} onClick={() => setTab("suggestions")}>
             Sugestões{pendingSuggestions > 0 ? ` (${pendingSuggestions})` : ""}
           </button>
+          <button className={tabClass("catalog")} onClick={() => setTab("catalog")}>
+            Catálogo
+          </button>
           <button className={tabClass("users")} onClick={() => setTab("users")}>
             Usuários ({users.length})
           </button>
@@ -71,6 +75,7 @@ export default function Admin() {
         {status === "error" && <p className="text-red-400">Não foi possível carregar. Confira as regras do Firestore.</p>}
 
         {tab === "suggestions" && <SuggestionsPanel onCount={setPendingSuggestions} />}
+        {tab === "catalog" && <CatalogEditor />}
 
         {status === "ready" && tab === "feedback" && (
           feedback.length === 0 ? (

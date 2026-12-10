@@ -1,8 +1,11 @@
-# Coleta os mangás da Panini, da NewPOP e da Companhia das Letras aos poucos, toda madrugada, e abre um Pull Request com o catálogo atualizado.
+# Coleta os mangás da Panini e da NewPOP aos poucos, toda madrugada, e atualiza o catálogo e o site.
 # - O estado da coleta fica na branch `collector-data` (um commit só, reescrito a cada execução).
-# - Nada entra no catálogo sem você revisar e aprovar o PR.
-# - Requer: Configurações > Actions > Geral > "Allow GitHub Actions to create and approve pull requests".
-# - Sempre trabalha sobre a `main`: o código vem dela e o PR do catálogo é aberto contra ela.
+# - Automático: se a coleta terminou (sem pendentes), nada ficou em espera por nome parecido e há poucas séries novas,
+#   o catálogo vai direto para a `main` e o site é publicado (como a Curadoria faz).
+# - Caso contrário (coleta parcial, nome parecido, muitas séries novas), abre/atualiza um Pull Request em rascunho para você decidir.
+# - A Companhia das Letras não é coletada aqui (a loja recusa o coletor): atualize pelo navegador com import-companhia.mjs.
+# - Requer: Settings > Actions > General > Workflow permissions = "Read and write permissions" e, para o PR,
+#   "Allow GitHub Actions to create and approve pull requests".
 #   Para testar, use "Run workflow" na aba Actions.
 
 name: Coleta do catálogo
@@ -55,36 +58,64 @@ jobs:
         if: always()
         run: node scripts/collector/collect.mjs --source newpop --limit "$LIMIT" --delay "$DELAY"
 
-      - name: Coletar Companhia das Letras
-        if: always()
-        run: node scripts/collector/collect.mjs --source companhia --limit "$LIMIT" --delay "$DELAY"
-
       - name: Guardar o estado (mesmo se a coleta tiver parado)
         if: always()
         run: scripts/collector/ci-state.sh save
 
-      - name: Atualizar o catálogo e abrir o Pull Request
+      - name: Atualizar o catálogo
+        id: merge
         if: always()
+        env:
+          AUTO_MAX_NEW: "40" # mais séries novas que isso numa execução: revisão pelo PR
         run: |
           node scripts/collector/merge-collected.mjs --write --max-new 2000 --report "$RUNNER_TEMP/report.md"
-          # Enquanto houver produtos pendentes a coleta está incompleta: o PR fica como rascunho (PARCIAL).
           PENDING=$(grep -oE '[0-9]+ ainda pendentes' "$RUNNER_TEMP/report.md" | grep -oE '[0-9]+' | head -1 || true)
           PENDING=${PENDING:-0}
-          if [ "$PENDING" -gt 0 ]; then
-            echo "::warning::Coleta PARCIAL: $PENDING produto(s) ainda pendentes. O PR fica como rascunho; as próximas execuções completam."
-          fi
-          if [ -z "$(git status --porcelain public/catalog)" ]; then
+          NEW=$(grep -oE 'Séries novas: [0-9]+' "$RUNNER_TEMP/report.md" | grep -oE '[0-9]+' | head -1 || true)
+          NEW=${NEW:-0}
+          REVIEW=$(grep -c 'Séries em espera' "$RUNNER_TEMP/report.md" || true)
+          echo "pending=$PENDING" >> "$GITHUB_OUTPUT"
+          if [ -z "$(git status --porcelain public/catalog data/quadrinhos.json)" ]; then
+            echo "mode=none" >> "$GITHUB_OUTPUT"
             echo "Catálogo sem mudanças."
-            exit 0
+          elif [ "$PENDING" -eq 0 ] && [ "${REVIEW:-0}" -eq 0 ] && [ "$NEW" -le "$AUTO_MAX_NEW" ]; then
+            echo "mode=auto" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=pr" >> "$GITHUB_OUTPUT"
+            echo "::warning::Revisão necessária pelo PR (pendentes: $PENDING; em espera: ${REVIEW:-0}; séries novas: $NEW)."
           fi
+
+      # Automático: testa, grava na main, publica o site e fecha o PR de revisão que estiver aberto.
+      - name: Publicar direto
+        if: always() && steps.merge.outputs.mode == 'auto'
+        run: |
+          npm ci
+          npm run test:collector
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/catalog
+          [ -f data/quadrinhos.json ] && git add data/quadrinhos.json
+          git commit -m "Catálogo: atualização automática da coleta"
+          git pull --rebase origin main
+          git push origin HEAD:main
+          npm run build
+          npx gh-pages -d dist -u "github-actions <41898282+github-actions@users.noreply.github.com>" \
+            -r "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          gh pr close catalog-update --comment "Publicado direto na main pela coleta automática." --delete-branch || true
+
+      - name: Abrir o Pull Request para revisão
+        if: always() && steps.merge.outputs.mode == 'pr'
+        run: |
+          PENDING=${{ steps.merge.outputs.pending }}
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B catalog-update
           git add public/catalog
+          [ -f data/quadrinhos.json ] && git add data/quadrinhos.json
           git commit -m "Catálogo: atualização automática da coleta"
           git push --force origin catalog-update
-          if [ "$PENDING" -gt 0 ]; then TITLE="Catálogo: atualização da coleta (PARCIAL: $PENDING pendentes)"; else TITLE="Catálogo: atualização da coleta"; fi
-          BODY="Gerado automaticamente pela coleta. Pendentes: $PENDING. Confira séries novas, volumes novos e valores de capa alterados antes de aprovar. Possíveis duplicatas aparecem no log da execução (arquivo scripts/collector/series-aliases.json)."
+          if [ "$PENDING" -gt 0 ]; then TITLE="Catálogo: atualização da coleta (PARCIAL: $PENDING pendentes)"; else TITLE="Catálogo: atualização da coleta (revisar)"; fi
+          BODY="Gerado automaticamente pela coleta. Pendentes: $PENDING. Este PR precisa de revisão (coleta parcial, nome parecido ou muitas séries novas; veja o relatório no log da execução). Para aliases, use scripts/collector/series-aliases.json."
           if gh pr view catalog-update --json state -q .state 2>/dev/null | grep -q OPEN; then
             gh pr edit catalog-update --title "$TITLE" --body "$BODY"
             if [ "$PENDING" -gt 0 ]; then gh pr ready catalog-update --undo || true; else gh pr ready catalog-update || true; fi

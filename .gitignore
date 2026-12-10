@@ -38,3 +38,4 @@ data/collected/
 # Backups da biblioteca (dados pessoais)
 backups/
 curation-ids.json
+curation-edit-ids.json

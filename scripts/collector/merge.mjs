@@ -55,7 +55,7 @@ export function validateCatalog(seriesById) {
  * @param aliases     { "slug-da-loja": "id-no-catalogo" }
  * @param options.separate  ids de séries novas que você já confirmou serem distintas das parecidas
  */
-export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set(), titles = {}, excluded = {} } = {}) {
+export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set(), titles = {}, excluded = {}, locked = new Set() } = {}) {
   const result = structuredClone(seriesById);
   const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], upgraded: [], excluded: [], quadrinhos: {}, touched: new Set() };
   // Alias exato ("slug": "id") ou por prefixo ("slug-*": "id", vale o prefixo mais longo).
@@ -72,7 +72,7 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
     const name = cleanTitle(p.series);
     const slug = slugify(name);
     const id = resolve(slug);
-    if (!id) continue;
+    if (!id || locked.has(id)) continue; // série com edição completa do admin: a coleta não mexe
     if (!bySeries.has(id)) bySeries.set(id, { name: titles[id] ?? name, items: [] });
     // O nome da coleção é o de quem tem exatamente o nome do id (ex.: "Choujin" e não "Choujin X").
     if (!titles[id] && slug === id) bySeries.get(id).name = name;

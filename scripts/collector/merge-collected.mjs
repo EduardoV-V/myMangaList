@@ -9,7 +9,7 @@
 // Séries novas com nome parecido com uma existente ficam em espera (ver relatório).
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { applyCuration, readCuration } from "./curation.mjs";
+import { applyCuration, lockedIds, readCuration } from "./curation.mjs";
 import { parseVolumeTitle } from "./normalize.mjs";
 import { buildIndex, formatIndex, formatReport, mergeProducts, validateCatalog } from "./merge.mjs";
 
@@ -34,6 +34,8 @@ const separate = new Set(readJson("scripts/collector/series-separate.json", []))
 const titles = readJson("scripts/collector/series-titles.json", {}); // id -> título da coleção (quando agrupa nomes diferentes)
 const excluded = readJson("scripts/collector/series-excluded.json", {}); // id -> "remove" | "quadrinhos"
 for (const id of Object.keys(excluded)) delete current[id]; // já fora do catálogo: não conta como perda
+const curation = readCuration();
+const locked = lockedIds(curation); // edição completa / removida no admin: a coleta não mexe e o tamanho pode mudar
 
 let products = [];
 let pending = 0;
@@ -51,16 +53,17 @@ products = products.map((p) => ({ ...p, ...parseVolumeTitle(p.title) }));
 if (rebuild && products.length === 0) throw new Error("--rebuild precisa dos dados coletados em data/collected/*.json.");
 products = products.sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl));
 
-const merged = mergeProducts(current, products, aliases, { separate, titles, excluded });
+const merged = mergeProducts(current, products, aliases, { separate, titles, excluded, locked });
 const { report } = merged;
 // As edições que você aprovou (data/curation.json) valem sempre, por cima da coleta.
-const curated = applyCuration(merged.series, readCuration());
+const curated = applyCuration(merged.series, curation);
 const series = curated.series;
 for (const id of curated.applied) report.touched.add(id);
 const count = (o) => Object.values(o).reduce((n, s) => n + (s.volumes?.length ?? 0), 0);
 
 // Proteções: o catálogo só cresce, precisa estar coerente, e uma coleta anormal não entra sem confirmação.
-if (!rebuild && (Object.keys(series).length < Object.keys(current).length || count(series) < count(current))) {
+const unlocked = (o) => Object.fromEntries(Object.entries(o).filter(([id]) => !locked.has(id)));
+if (!rebuild && (Object.keys(unlocked(series)).length < Object.keys(unlocked(current)).length || count(unlocked(series)) < count(unlocked(current)))) {
   throw new Error("O resultado tem menos títulos/volumes que o catálogo atual. Nada foi gravado.");
 }
 const problems = validateCatalog(series);
@@ -84,6 +87,14 @@ if (!write) {
 } else {
   let written = 0;
   for (const id of report.touched) {
+    if (!series[id]) {
+      // Série removida no admin: some do catálogo.
+      if (existsSync(`${DIR}/series/${id}.json`)) {
+        unlinkSync(`${DIR}/series/${id}.json`);
+        written++;
+      }
+      continue;
+    }
     const next = JSON.stringify(series[id]);
     if (next === JSON.stringify(current[id])) continue;
     writeFileSync(`${DIR}/series/${id}.json`, next);

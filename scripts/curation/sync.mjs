@@ -12,6 +12,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { applyCuration, loadCatalog, mergeOverlay, readCuration, saveCatalog, writeCuration } from "../collector/curation.mjs";
 
 const IDS = "curation-ids.json";
+const EDIT_IDS = "curation-edit-ids.json"; // edições completas do admin (coleção catalogEdits)
 const flag = (name) => process.argv.includes(`--${name}`);
 
 async function firestore() {
@@ -28,6 +29,9 @@ if (flag("mark")) {
   const db = await firestore();
   for (const id of ids) await db.collection("suggestions").doc(id).update({ status: "applied", appliedAt: new Date() });
   console.log(`${ids.length} sugestão(ões) marcadas como aplicadas.`);
+  const edits = existsSync(EDIT_IDS) ? JSON.parse(readFileSync(EDIT_IDS, "utf8")) : [];
+  for (const id of edits) await db.collection("catalogEdits").doc(id).update({ status: "applied", appliedAt: new Date() });
+  console.log(`${edits.length} edição(ões) do admin marcadas como aplicadas.`);
   process.exit(0);
 }
 
@@ -45,9 +49,19 @@ if (!flag("local")) {
     mergeOverlay(curation, final.targetId, final.overlay);
     ids.push(doc.id);
   }
+  // Edições completas do admin: valem no lugar de qualquer curadoria anterior da mesma série.
+  const editIds = [];
+  for (const doc of (await db.collection("catalogEdits").where("status", "==", "pending").get()).docs) {
+    const e = doc.data();
+    curation[doc.id] = e.removed
+      ? { removed: true }
+      : { replace: true, title: e.title, type: e.type, coverUrl: e.coverUrl, coverPriceCents: e.coverPriceCents ?? null, list: e.list ?? [] };
+    editIds.push(doc.id);
+  }
   writeCuration(curation);
   writeFileSync(IDS, JSON.stringify(ids));
-  console.log(`${ids.length} sugestão(ões) aprovada(s) trazidas para data/curation.json.`);
+  writeFileSync(EDIT_IDS, JSON.stringify(editIds));
+  console.log(`${ids.length} sugestão(ões) aprovada(s) e ${editIds.length} edição(ões) do admin trazidas para data/curation.json.`);
 }
 
 const before = loadCatalog();

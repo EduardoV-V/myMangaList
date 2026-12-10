@@ -22,12 +22,46 @@ export function mergeOverlay(curation, id, overlay) {
   return curation;
 }
 
+/** Ids que a coleta não pode mais mexer: edição completa feita no admin (`replace`) ou série removida (`removed`). */
+export const lockedIds = (curation) => new Set(Object.entries(curation ?? {}).filter(([, e]) => e?.replace || e?.removed).map(([id]) => id));
+
+/**
+ * Edição completa (admin): a lista `list` é a versão final dos volumes, numerados pela posição (1, 2, 3...).
+ * Formato: { replace: true, title, type, coverUrl, coverPriceCents, list: [{ title, coverUrl }] }
+ */
+function replacement(id, entry) {
+  const title = cleanText(entry.title, MAX_TITLE);
+  if (!title || !isHttpUrl(entry.coverUrl) || !["single", "collection"].includes(entry.type)) return null;
+  const list = entry.type === "single" ? [] : (entry.list ?? []).slice(0, 300);
+  return {
+    id,
+    title,
+    type: entry.type,
+    coverUrl: entry.coverUrl,
+    coverPriceCents: Number.isInteger(entry.coverPriceCents) && entry.coverPriceCents >= 0 ? entry.coverPriceCents : null,
+    volumes: list.map((v, i) => ({ n: i + 1, title: cleanText(v.title, 150) || `${title} #${pad(i + 1)}`, coverUrl: isHttpUrl(v.coverUrl) ? v.coverUrl : "" })),
+  };
+}
+
 /** Aplica a curadoria. Não altera `series`; devolve { series, applied, skipped }. */
 export function applyCuration(series, curation) {
   const result = structuredClone(series);
   const applied = [];
   const skipped = [];
   for (const [id, entry] of Object.entries(curation ?? {})) {
+    if (entry.removed) {
+      delete result[id];
+      applied.push(id);
+      continue;
+    }
+    if (entry.replace) {
+      const next = replacement(id, entry);
+      if (next) {
+        result[id] = next;
+        applied.push(id);
+      } else skipped.push(`${id}: edição completa sem nome, capa ou tipo válidos`);
+      continue;
+    }
     let s = result[id];
     if (!s) {
       const title = cleanText(entry.title, MAX_TITLE);

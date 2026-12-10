@@ -35,6 +35,11 @@ service cloud.firestore {
       allow update: if isAdmin();
     }
 
+    // Edição completa de coleções do catálogo: só o administrador lê e escreve (a Action usa a conta de serviço).
+    match /catalogEdits/{id} {
+      allow read, write: if request.auth != null && isAdmin();
+    }
+
     // Sugestões ao catálogo: um documento por usuário e por título (id = uid__id-do-titulo), então reenviar
     // substitui a sugestão anterior. O dono só reenvia enquanto não estiver aprovada; o admin revisa e decide.
     match /suggestions/{id} {
