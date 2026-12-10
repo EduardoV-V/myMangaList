@@ -54,6 +54,23 @@ function Card({ s, catalogIds, others, onDone }) {
   const setVolume = (key, field, value) => setVolumes((prev) => prev.map((v) => (v.key === key ? { ...v, [field]: value } : v)));
   const addVolume = () =>
     setVolumes((prev) => [...prev, { key: Math.max(-1, ...prev.map((v) => v.key)) + 1, n: Math.max(0, ...prev.map((v) => Number(v.n) || 0)) + 1, title: "", coverUrl: "" }]);
+  // O que o usuário mudou em relação ao catálogo (só numa correção; numa coleção nova tudo é novo).
+  const cur = mode === "edit" && current ? current : null;
+  const typed = parsePrice(price);
+  const changed = {
+    title: cur && title.trim() !== cur.title,
+    cover: cur && coverUrl.trim() !== cur.coverUrl,
+    type: cur && type !== cur.type,
+    price: cur && typed != null && Math.round(typed * 100) !== cur.coverPriceCents,
+  };
+  const field = (on) => (on ? `${INPUT} ring-2 ring-yellow-500` : INPUT);
+  const volumeStatus = (v) => {
+    if (!cur) return null;
+    const old = (cur.volumes ?? []).find((x) => Number(x.n) === Number(v.n));
+    if (!old) return "new";
+    return v.title.trim() !== old.title || (v.coverUrl.trim() && v.coverUrl.trim() !== old.coverUrl) ? "changed" : null;
+  };
+  const volumeChanges = cur ? volumes.filter((v) => volumeStatus(v)).length : 0;
   const overlay = ready && !orphan ? makeOverlay(mode === "edit" ? current : null, edited) : null;
   const lines = ready ? describeOverlay(mode === "edit" ? current : null, overlay) : [];
 
@@ -92,15 +109,19 @@ function Card({ s, catalogIds, others, onDone }) {
           <CoverImage src={coverUrl} alt="capa sugerida" className="w-28 h-40 object-cover rounded mt-1" />
         </div>
         <div className="grow min-w-60 space-y-2">
-          <input className={INPUT} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Nome" />
-          <input className={INPUT} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} aria-label="Link da capa" />
+          <input className={field(changed.title)} value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Nome" />
+          {changed.title && <p className="text-xs text-yellow-400">Alterado. No catálogo: «{cur.title}»</p>}
+          <input className={field(changed.cover)} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} aria-label="Link da capa" />
+          {changed.cover && <p className="text-xs text-yellow-400">Capa alterada (compare as imagens ao lado).</p>}
           <div className="flex gap-2">
-            <select className={INPUT} value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo">
+            <select className={field(changed.type)} value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo">
               <option value="collection">Coleção (vários volumes)</option>
               <option value="single">Volume único</option>
             </select>
-            <input className={INPUT} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Valor de capa (ex: 34,90)" aria-label="Valor de capa" />
+            <input className={field(changed.price)} value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Valor de capa (ex: 34,90)" aria-label="Valor de capa" />
           </div>
+          {changed.price && <p className="text-xs text-yellow-400">Valor alterado. No catálogo: {cur.coverPriceCents != null ? `R$ ${(cur.coverPriceCents / 100).toFixed(2).replace(".", ",")}` : "sem valor"}</p>}
+          {changed.type && <p className="text-xs text-yellow-400">Tipo alterado.</p>}
           {s.note && <p className="text-xs text-gray-300">Nota do usuário: {s.note}</p>}
           {!ready && <p className="text-xs text-gray-400">Comparando com o catálogo...</p>}
           {orphan && <p className="text-xs text-red-400">A série não existe mais no catálogo.</p>}
@@ -112,19 +133,31 @@ function Card({ s, catalogIds, others, onDone }) {
         </div>
       </div>
       {type === "collection" && (
-        <details className="mt-3">
-          <summary className="cursor-pointer text-sm text-gray-300">Volumes ({finalVolumes.length}): editar antes de aceitar</summary>
+        <details className="mt-3" open={volumeChanges > 0 && volumeChanges <= 12}>
+          <summary className="cursor-pointer text-sm text-gray-300">
+            Volumes ({finalVolumes.length}): editar antes de aceitar
+            {cur && <span className="text-yellow-400"> · {volumeChanges ? `${volumeChanges} com alteração do usuário` : "sem alterações do usuário"}</span>}
+          </summary>
           <div className="space-y-2 mt-2">
-            {volumes.map((v) => (
-              <div key={v.key} className="grid grid-cols-[4rem_1fr_1fr_auto] gap-2 items-center">
+            {volumes.map((v) => {
+              const status = volumeStatus(v);
+              const old = status === "changed" ? (cur.volumes ?? []).find((x) => Number(x.n) === Number(v.n)) : null;
+              return (
+              <div key={v.key} title={old ? `No catálogo: ${old.title}` : undefined} className={`grid grid-cols-[4rem_1fr_1fr_auto] gap-2 items-center rounded-md p-1 ${status === "new" ? "ring-2 ring-green-600 bg-green-950/30" : status === "changed" ? "ring-2 ring-yellow-500 bg-yellow-950/20" : ""}`}>
                 <input className={INPUT} type="number" min="1" value={v.n} onChange={(e) => setVolume(v.key, "n", e.target.value)} aria-label="Número do volume" />
                 <input className={INPUT} value={v.title} onChange={(e) => setVolume(v.key, "title", e.target.value)} placeholder="Nome" aria-label="Nome do volume" />
                 <input className={INPUT} value={v.coverUrl} onChange={(e) => setVolume(v.key, "coverUrl", e.target.value)} placeholder="Link da capa" aria-label="Capa do volume" />
                 <button onClick={() => setVolumes((prev) => prev.filter((x) => x.key !== v.key))} className="text-red-400 hover:text-red-300 text-sm" aria-label="Remover volume">
                   Remover
                 </button>
+                {status && (
+                  <p className={`col-span-4 text-xs ${status === "new" ? "text-green-400" : "text-yellow-400"}`}>
+                    {status === "new" ? "Volume novo (não existe no catálogo)" : `Alterado. No catálogo: «${old.title}»${v.coverUrl.trim() && v.coverUrl.trim() !== old.coverUrl ? " · capa diferente" : ""}`}
+                  </p>
+                )}
               </div>
-            ))}
+              );
+            })}
             <button onClick={addVolume} className="px-3 py-1 rounded-md bg-gray-700 hover:bg-gray-600 text-sm">+ Volume</button>
             <p className="text-xs text-gray-500">Remover aqui só tira o volume desta sugestão; volumes que já estão no catálogo nunca são apagados.</p>
           </div>
