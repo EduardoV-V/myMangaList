@@ -80,7 +80,7 @@ async function request(url, parse) {
       state.dead[url] = true;
       return null;
     }
-    console.log(`  falhou: ${error.message}`);
+    console.log(`  falhou (${url.slice(0, 160)}): ${error.message}`);
     if (/Coleta suspensa|Bloqueado pelo robots/.test(error.message) || ++failures >= 10) {
       save();
       throw new Error(`Abortado: ${error.message}`);
@@ -231,11 +231,25 @@ async function discoverCompanhia(base) {
     if (cursor.pages != null && cursor.next >= m.first + cursor.pages) break;
     const parse = (text) => {
       const r = m.parse(text);
-      if (!r) console.log(`  resposta inesperada: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+      if (!r) {
+        const keys = (() => {
+          try {
+            return Object.keys(JSON.parse(text.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1] ?? "{}").props?.pageProps ?? {}).join(",");
+          } catch {
+            return "?";
+          }
+        })();
+        console.log(`  resposta inesperada (${text.length} bytes; pageProps: ${keys || "-"}): ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+      }
       return r;
     };
     const page = await request(m.url(cursor.next), parse);
-    if (page === LIMIT || page === undefined) return; // retoma desta página na próxima execução
+    if (page === LIMIT) return; // retoma desta página na próxima execução
+    if (page === undefined) {
+      // Erro de rede/HTTP (ex.: 429 bloqueando a API): não é "terminei". Falha em voz alta para não passar por completa.
+      save();
+      throw new Error(`Listagem da Companhia interrompida na página ${cursor.next} (${modes[cursor.mode].name}): veja a linha "falhou" acima. Foram listados ${Object.keys(state.products).length} de ${cursor.total || "?"} produtos.`);
+    }
     if (page === null || page.items.length === 0) {
       advance(`página ${cursor.next} sem listagem`);
       continue;
@@ -302,7 +316,10 @@ else {
 save();
 
 const pendingUrls = Object.keys(state.listed).filter((u) => !(u in state.products) && !(u in state.dead));
-const pending = pendingUrls.length;
+// Listagem em andamento (ex.: Companhia): o que ainda não foi listado também conta como pendente.
+const unlisted = Object.values(state.cursor).reduce((n, c) => n + Math.max(0, (c.total ?? 0) - Object.keys(state.products).length), 0);
+if (unlisted > 0) console.log(`::warning::Listagem INCOMPLETA (${source}): faltam ~${unlisted} produto(s). Veja as linhas "falhou" acima.`);
+const pending = pendingUrls.length + unlisted;
 if (pending > 0 && pending <= 10) console.log("Pendentes:", pendingUrls.join(" "));
 if (pending > 0) console.log(`::warning::Coleta PARCIAL (${source}): ${pending} produto(s) ainda pendentes. Rode de novo para completar.`);
 console.log(`Feito: ${requests} pedido(s). Produtos coletados: ${Object.keys(state.products).length}.`);

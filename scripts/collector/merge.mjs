@@ -55,9 +55,12 @@ export function validateCatalog(seriesById) {
  * @param aliases     { "slug-da-loja": "id-no-catalogo" }
  * @param options.separate  ids de séries novas que você já confirmou serem distintas das parecidas
  */
-export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set() } = {}) {
+export function mergeProducts(seriesById, products, aliases = {}, { separate = new Set(), titles = {}, excluded = {} } = {}) {
   const result = structuredClone(seriesById);
-  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], upgraded: [], touched: new Set() };
+  const report = { newSeries: [], addedVolumes: 0, priceChanges: [], skipped: [], review: [], coverFixes: [], noVolume1: [], upgraded: [], excluded: [], quadrinhos: {}, touched: new Set() };
+  // Alias exato ("slug": "id") ou por prefixo ("slug-*": "id", vale o prefixo mais longo).
+  const prefixes = Object.keys(aliases).filter((k) => k.endsWith("*")).map((k) => k.slice(0, -1)).sort((a, b) => b.length - a.length);
+  const resolve = (slug) => aliases[slug] ?? aliases[`${prefixes.find((pre) => slug.startsWith(pre))}*`] ?? slug;
   const bySeries = new Map();
 
   for (const p of products) {
@@ -68,9 +71,11 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
     }
     const name = cleanTitle(p.series);
     const slug = slugify(name);
-    const id = aliases[slug] ?? slug;
+    const id = resolve(slug);
     if (!id) continue;
-    if (!bySeries.has(id)) bySeries.set(id, { name, items: [] });
+    if (!bySeries.has(id)) bySeries.set(id, { name: titles[id] ?? name, items: [] });
+    // O nome da coleção é o de quem tem exatamente o nome do id (ex.: "Choujin" e não "Choujin X").
+    if (!titles[id] && slug === id) bySeries.get(id).name = name;
     bySeries.get(id).items.push(p);
   }
 
@@ -102,10 +107,11 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
       if ((numbered.size === 0 && unnumbered.length === 1) || onlyVolume1) {
         const only = onlyVolume1 ? numbered.get(1) : unnumbered[0];
         series = { id, title: name, type: "single", coverUrl: only.coverUrl ?? "", coverPriceCents: null, volumes: [] };
-      } else if (numbered.size > 0) {
+      } else if (numbered.size > 0 || unnumbered.length > 1) {
+        // Vários itens sem número (ex.: "Série Doukyusei - Home", "- Blanc"): viram os volumes 1, 2, 3...
         series = { id, title: name, type: "collection", coverUrl: "", coverPriceCents: null, volumes: [] };
       } else {
-        report.skipped.push(`${name} (vários itens sem número de volume)`);
+        report.skipped.push(`${name} (sem itens)`);
         continue;
       }
       result[id] = series;
@@ -126,6 +132,18 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
         if (have.has(n)) continue;
         series.volumes.push({ n, title: `${series.title} #${pad(n)}`, coverUrl: p.coverUrl ?? "" });
         report.addedVolumes++;
+      }
+      // Itens sem número: um volume por título, na ordem de lançamento (e por título). Só entram os que ainda não existem.
+      if (numbered.size === 0 && unnumbered.length > 1) {
+        const titlesHave = new Set(series.volumes.map((v) => v.title));
+        let n = Math.max(0, ...series.volumes.map((v) => Number(v.n)));
+        const ordered = [...unnumbered].sort((a, b) => Number(!!a.variant) - Number(!!b.variant)).filter((p, i, all) => all.findIndex((q) => q.title === p.title) === i);
+        ordered.sort((a, b) => String(a.releaseDate ?? "9999").localeCompare(String(b.releaseDate ?? "9999")) || a.title.localeCompare(b.title, "pt-BR"));
+        for (const p of ordered) {
+          if (titlesHave.has(p.title)) continue;
+          series.volumes.push({ n: ++n, title: p.title, coverUrl: p.coverUrl ?? "" });
+          report.addedVolumes++;
+        }
       }
       series.volumes.sort((a, b) => Number(a.n) - Number(b.n));
     }
@@ -154,6 +172,13 @@ export function mergeProducts(seriesById, products, aliases = {}, { separate = n
       report.noVolume1.push(series.id);
     }
   }
+  // Fora do catálogo de mangás: "remove" descarta; "quadrinhos" guarda a série pronta em report.quadrinhos.
+  for (const [id, mode] of Object.entries(excluded)) {
+    if (!result[id]) continue;
+    if (mode === "quadrinhos") report.quadrinhos[id] = result[id];
+    delete result[id];
+    report.excluded.push(id);
+  }
   return { series: result, report };
 }
 
@@ -171,6 +196,7 @@ export function formatReport(report, { products = 0, pending = null } = {}) {
     for (const r of report.review) lines.push(`- \`${r.id}\` (${r.volumes} item/volume) parece com ${r.similarTo.map((s) => `\`${s}\``).join(", ")}`);
   }
   if (report.noVolume1.length) lines.push("", `## Séries novas sem o volume 1 coletado (capa provisória)`, "", report.noVolume1.map((id) => `- \`${id}\``).join("\n"));
+  if (report.excluded.length) lines.push("", "## Fora do catálogo de mangás (series-excluded.json)", "", report.excluded.map((id) => `- \`${id}\`${id in report.quadrinhos ? " (guardada em data/quadrinhos.json)" : ""}`).join("\n"));
   if (report.upgraded.length) lines.push("", `## Volumes únicos que viraram coleção (apareceram outros volumes)`, "", report.upgraded.map((id) => `- \`${id}\``).join("\n"));
   if (report.priceChanges.length) lines.push("", "## Valores de capa alterados (centavos)", "", ...report.priceChanges.slice(0, 40).map((c) => `- \`${c.id}\`: ${c.from} -> ${c.to}`));
   if (report.skipped.length) lines.push("", `Ignorados: ${report.skipped.length} (ex.: ${report.skipped.slice(0, 5).join("; ")})`);

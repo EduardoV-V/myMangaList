@@ -236,3 +236,28 @@ test("Companhia das Letras: a listagem (JSON da página) vira produtos com preç
   }]);
   assert.equal(companhiaListing("<html></html>"), null);
 });
+
+test("merge: alias por prefixo, itens sem número viram volumes e exclusões", () => {
+  const prod = (title, series, extra = {}) => ({ title, series, volume: null, priceCents: 5000, coverUrl: `c-${title}`, sourceUrl: `u-${title}`, ...extra });
+  const products = [
+    prod("Série Doukyusei - Home", "Série Doukyusei - Home", { releaseDate: "2020-02-01" }),
+    prod("Série Doukyusei - Blanc - Part. 1", "Série Doukyusei - Blanc - Part. 1", { releaseDate: "2020-01-01" }),
+    prod("Série Doukyusei - Blanc - Part. 1", "Série Doukyusei - Blanc - Part. 1", { variant: true }),
+    prod("Eventos X - Ana", "Eventos X - Ana"),
+    prod("Eventos X - Bia", "Eventos X - Bia"),
+    prod("Warcraft", "Warcraft"),
+  ];
+  const aliases = { "serie-doukyusei-*": "serie-doukyusei", "eventos-x-*": "eventos-x" };
+  const { series, report } = mergeProducts({}, products, aliases, {
+    titles: { "serie-doukyusei": "Série Doukyusei" },
+    excluded: { warcraft: "remove", "eventos-x": "quadrinhos" },
+  });
+  const d = series["serie-doukyusei"];
+  assert.equal(d.title, "Série Doukyusei");
+  assert.equal(d.type, "collection");
+  assert.deepEqual(d.volumes.map((v) => [v.n, v.title]), [[1, "Série Doukyusei - Blanc - Part. 1"], [2, "Série Doukyusei - Home"]]);
+  assert.equal(d.coverUrl, "c-Série Doukyusei - Blanc - Part. 1");
+  assert.ok(!series.warcraft && !series["eventos-x"]);
+  assert.equal(report.quadrinhos["eventos-x"].volumes.length, 2);
+  assert.deepEqual(report.excluded.sort(), ["eventos-x", "warcraft"]);
+});

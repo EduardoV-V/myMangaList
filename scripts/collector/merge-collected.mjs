@@ -8,7 +8,7 @@
 // O index.json é sempre refeito a partir dos arquivos de série, então os dois nunca ficam fora de sincronia.
 // Séries novas com nome parecido com uma existente ficam em espera (ver relatório).
 
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { applyCuration, readCuration } from "./curation.mjs";
 import { parseVolumeTitle } from "./normalize.mjs";
 import { buildIndex, formatIndex, formatReport, mergeProducts, validateCatalog } from "./merge.mjs";
@@ -31,6 +31,9 @@ for (const file of rebuild ? [] : readdirSync(`${DIR}/series`)) {
 const aliases = readJson("scripts/collector/series-aliases.json", {});
 const oldFiles = existsSync(`${DIR}/series`) ? readdirSync(`${DIR}/series`) : [];
 const separate = new Set(readJson("scripts/collector/series-separate.json", []));
+const titles = readJson("scripts/collector/series-titles.json", {}); // id -> título da coleção (quando agrupa nomes diferentes)
+const excluded = readJson("scripts/collector/series-excluded.json", {}); // id -> "remove" | "quadrinhos"
+for (const id of Object.keys(excluded)) delete current[id]; // já fora do catálogo: não conta como perda
 
 let products = [];
 let pending = 0;
@@ -39,6 +42,8 @@ if (existsSync("data/collected")) {
     const state = readJson(`data/collected/${file}`, {});
     products.push(...Object.values(state.products ?? {}));
     pending += Object.keys(state.listed ?? {}).filter((u) => !(u in (state.products ?? {})) && !(u in (state.dead ?? {}))).length;
+    // Listagem que parou no meio (cursor): o que falta listar também é pendente.
+    for (const c of Object.values(state.cursor ?? {})) pending += Math.max(0, (c.total ?? 0) - Object.keys(state.products ?? {}).length);
   }
 }
 // O nome e o número do volume são sempre refeitos a partir do título (melhorias no parser valem sem recoletar).
@@ -46,7 +51,7 @@ products = products.map((p) => ({ ...p, ...parseVolumeTitle(p.title) }));
 if (rebuild && products.length === 0) throw new Error("--rebuild precisa dos dados coletados em data/collected/*.json.");
 products = products.sort((a, b) => a.sourceUrl.localeCompare(b.sourceUrl));
 
-const merged = mergeProducts(current, products, aliases, { separate });
+const merged = mergeProducts(current, products, aliases, { separate, titles, excluded });
 const { report } = merged;
 // As edições que você aprovou (data/curation.json) valem sempre, por cima da coleta.
 const curated = applyCuration(merged.series, readCuration());
@@ -86,6 +91,14 @@ if (!write) {
   }
   if (rebuild) {
     for (const file of oldFiles) if (!(file.replace(/\.json$/, "") in series)) unlinkSync(`${DIR}/series/${file}`);
+  }
+  // Séries excluídas do catálogo de mangás (ex.: já publicadas antes de entrarem em series-excluded.json).
+  for (const id of Object.keys(excluded)) if (existsSync(`${DIR}/series/${id}.json`)) unlinkSync(`${DIR}/series/${id}.json`);
+  // "quadrinhos": a série pronta fica guardada (fora do site) para o catálogo de quadrinhos.
+  if (Object.keys(report.quadrinhos).length) {
+    mkdirSync("data", { recursive: true });
+    const saved = readJson("data/quadrinhos.json", {});
+    writeFileSync("data/quadrinhos.json", JSON.stringify({ ...saved, ...report.quadrinhos }, null, 1));
   }
   writeFileSync(`${DIR}/index.json`, formatIndex(buildIndex(series)));
   console.log(`Gravado: ${written} série(s) e index.json (${Object.keys(series).length} títulos).`);
