@@ -18,7 +18,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { PoliteClient } from "./http.mjs";
 import { isSitemapIndex, sitemapLocs } from "./extract.mjs";
-import { companhiaListing, paniniListing } from "./listing.mjs";
+import { companhiaApiListing, companhiaListing, paniniListing } from "./listing.mjs";
 import { productFromLojaIntegrada, productFromPanini } from "./normalize.mjs";
 import { groupKey, groupUrls, isNewpopProduct, looksLikeSeries } from "./plan.mjs";
 
@@ -184,20 +184,28 @@ async function discoverNewpop() {
 }
 
 /** Companhia das Letras: cada página da listagem já traz os produtos; não há pedido por produto. */
-// A página da categoria pode ignorar ?page= (o site refaz a busca no navegador). Se a página N
-// não trouxer produtos novos, tenta a rota de busca /s, que o servidor monta com o mesmo filtro.
-const companhiaPageUrl = (base, n, mode) =>
-  mode === 1 ? `${new URL(base).origin}/s?q=&${base.split("?")[1]}&page=${n}` : `${base}&page=${n}`;
+// O site pode ignorar ?page= na página da categoria (o filtro roda no navegador). Estratégias, em ordem:
+// a página da categoria, a rota de busca /s e a API de busca da VTEX. Cada uma só passa para a próxima se falhar.
+function companhiaModes(base) {
+  const origin = new URL(base).origin;
+  const query = base.split("?")[1];
+  const api = (n) => `${origin}/api/io/_v/api/intelligent-search/product_search/category-1/manga-e-hq/category-2/manga?page=${n}&count=50&sort=name%3Aasc&locale=pt-BR`;
+  return [
+    { name: "página da categoria", first: 0, url: (n) => `${base}&page=${n}`, parse: companhiaListing },
+    { name: "rota de busca /s", first: 0, url: (n) => `${origin}/s?q=&${query}&page=${n}`, parse: companhiaListing },
+    { name: "API de busca", first: 1, url: api, parse: (text) => companhiaApiListing(text, origin) },
+  ];
+}
 
 async function discoverCompanhia(base) {
   const total0 = state.totals?.[base];
-  const got0 = Object.keys(state.products).length;
   // Listagens antigas guardaram só a 1ª página: sem o total registrado, refaz.
-  if (fresh(base) && total0 && got0 >= total0 * 0.9) {
+  if (fresh(base) && total0 && Object.keys(state.products).length >= total0 * 0.9) {
     console.log(`Companhia das Letras: listagem de ${state.discovered[base].slice(0, 10)} ainda vale (use --rediscover para refazer)`);
     return;
   }
   delete state.discovered[base];
+  const modes = companhiaModes(base);
   const add = (items) => {
     let novos = 0;
     for (const item of items) {
@@ -207,28 +215,40 @@ async function discoverCompanhia(base) {
     }
     return novos;
   };
-  let cursor = state.cursor[base];
-  if (!cursor) {
-    const first = await request(companhiaPageUrl(base, 0, 0), companhiaListing);
-    if (!first || first === LIMIT) {
-      if (first === null) console.log("A página não trouxe a listagem (formato mudou?).");
-      return;
+  const cursor = (state.cursor[base] ??= { mode: 0, next: 0, pages: null, total: 0 });
+  const advance = (why) => {
+    console.log(`  ${modes[cursor.mode].name}: ${why}`);
+    if (++cursor.mode >= modes.length) {
+      save();
+      throw new Error("Nenhuma estratégia de paginação funcionou (veja as linhas acima). Me envie esse log.");
     }
-    add(first.items);
-    cursor = state.cursor[base] = { next: 1, pages: Math.ceil(first.total / Math.max(first.items.length, 1)), total: first.total, mode: 0 };
-    console.log(`Companhia das Letras: ${first.total} produtos em ${cursor.pages} página(s)`);
-  }
-  while (cursor.next < cursor.pages) {
-    const page = await request(companhiaPageUrl(base, cursor.next, cursor.mode), companhiaListing);
+    cursor.next = modes[cursor.mode].first;
+    cursor.pages = null;
+    console.log(`  tentando: ${modes[cursor.mode].name}`);
+  };
+  for (;;) {
+    const m = modes[cursor.mode];
+    if (cursor.pages != null && cursor.next >= m.first + cursor.pages) break;
+    const parse = (text) => {
+      const r = m.parse(text);
+      if (!r) console.log(`  resposta inesperada: ${text.slice(0, 200).replace(/\s+/g, " ")}`);
+      return r;
+    };
+    const page = await request(m.url(cursor.next), parse);
     if (page === LIMIT || page === undefined) return; // retoma desta página na próxima execução
-    if (page === null) throw new Error(`A página ${cursor.next} não trouxe a listagem; formato mudou?`);
-    if (add(page.items) === 0) {
-      if (cursor.mode === 0) {
-        console.log(`A página ${cursor.next} repetiu produtos já vistos; tentando a rota de busca (/s).`);
-        cursor.mode = 1;
-        continue;
-      }
-      throw new Error(`A página ${cursor.next} não trouxe produtos novos nem pela rota de busca: a paginação não avança. Veja o HTML dessa página e me envie.`);
+    if (page === null || page.items.length === 0) {
+      advance(`página ${cursor.next} sem listagem`);
+      continue;
+    }
+    const novos = add(page.items);
+    if (novos === 0 && cursor.next > m.first) {
+      advance(`página ${cursor.next} repetiu produtos já vistos (a paginação é ignorada)`);
+      continue;
+    }
+    if (cursor.pages == null) {
+      cursor.pages = Math.ceil(page.total / page.items.length);
+      cursor.total = page.total;
+      console.log(`Companhia das Letras: ${page.total} produtos em ${cursor.pages} página(s) [${m.name}]`);
     }
     cursor.next++;
     maybeSave();

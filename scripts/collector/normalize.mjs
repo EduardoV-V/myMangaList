@@ -76,7 +76,7 @@ export function parseVolumeTitle(title) {
   return done(clean, null);
 }
 
-const toCents = (value) => {
+export const toCents = (value) => {
   const n = typeof value === "string" ? Number(value.replace(",", ".")) : value;
   return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.round(n * 100) : null;
 };
