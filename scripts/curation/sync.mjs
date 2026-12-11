@@ -11,6 +11,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { applyCuration, catalogDir, curationPath, loadCatalog, mergeOverlay, readCuration, saveCatalog, writeCuration } from "../collector/curation.mjs";
 import { CATEGORIES, isCategoryId } from "../../src/lib/categories.js";
+import { RESOLVED_RETENTION_DAYS } from "../../src/lib/moderation.js";
 
 const IDS = "curation-ids.json";
 const EDIT_IDS = "curation-edit-ids.json"; // edições completas do admin (coleção catalogEdits)
@@ -52,6 +53,11 @@ if (!flag("local")) {
     mergeOverlay(curations[categoryOf(final.category ?? doc.data().category)], final.targetId, final.overlay);
     ids.push(doc.id);
   }
+  // Denúncias resolvidas são guardadas por no máximo 30 dias (o painel admin também apaga as vencidas ao abrir).
+  const cutoff = new Date(Date.now() - RESOLVED_RETENTION_DAYS * 86400000);
+  const old = await db.collection("reports").where("status", "==", "resolved").where("resolvedAt", "<=", cutoff).get();
+  for (const doc of old.docs) await doc.ref.delete();
+  console.log(`${old.size} denúncia(s) resolvida(s) com mais de ${RESOLVED_RETENTION_DAYS} dias apagadas.`);
   // Edições completas do admin: valem no lugar de qualquer curadoria anterior da mesma série.
   const editIds = [];
   for (const doc of (await db.collection("catalogEdits").where("status", "==", "pending").get()).docs) {

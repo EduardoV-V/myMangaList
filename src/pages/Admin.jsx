@@ -23,7 +23,7 @@ export default function Admin() {
     setStatus("loading");
     try {
       const [u, f, r] = await Promise.all([fetchUsers(), fetchFeedback(), fetchReports().catch(() => [])]);
-      setReportCount(r.length);
+      setReportCount(r.filter((x) => x.status === "open").length);
       setUsers(u);
       setFeedback(f);
       setStatus("ready");

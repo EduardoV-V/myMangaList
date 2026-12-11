@@ -34,7 +34,7 @@ export async function createInvite(adminUid, label = "", days = INVITE_DAYS) {
 export const deleteInvite = (code) => deleteDoc(doc(db, "invites", code));
 
 /** Cria a conta e consome o convite. Se a gravação for recusada (convite usado, e-mail banido...), a conta recém-criada é apagada. */
-export async function registerWithInvite(code, email, password) {
+export async function registerWithInvite(code, email, password, termsVersion) {
   const invite = await fetchInvite(code);
   const state = inviteState(invite && { status: invite.status, expiresAt: invite.expiresAtMs });
   if (state !== "open") throw new Error(INVITE_PROBLEMS[state]);
@@ -43,7 +43,7 @@ export async function registerWithInvite(code, email, password) {
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     try {
       const batch = writeBatch(db);
-      batch.set(doc(db, "users", cred.user.uid), { email: cred.user.email, createdAt: serverTimestamp(), status: "active", inviteCode: code });
+      batch.set(doc(db, "users", cred.user.uid), { email: cred.user.email, createdAt: serverTimestamp(), status: "active", inviteCode: code, termsVersion });
       batch.update(doc(db, "invites", code), { status: "used", usedBy: cred.user.uid, usedEmail: cred.user.email, usedAt: serverTimestamp() });
       await batch.commit();
     } catch (error) {

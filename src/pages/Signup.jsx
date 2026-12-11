@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { fetchInvite, registerWithInvite } from "../data/invites";
+import { TERMS_VERSION } from "../lib/terms";
 import { INVITE_PROBLEMS, MIN_PASSWORD, inviteState, validPassword } from "../lib/invites";
 
 const INPUT = "w-full px-4 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100";
@@ -43,10 +44,11 @@ export default function Signup() {
   const submit = async (e) => {
     e.preventDefault();
     setError("");
+    if (!accepted) return setError("Para criar a conta, aceite os termos de uso.");
     if (!validPassword(password)) return setError(`A senha precisa ter pelo menos ${MIN_PASSWORD} caracteres.`);
     setBusy(true);
     try {
-      await registerWithInvite(code, email.trim(), password);
+      await registerWithInvite(code, email.trim(), password, TERMS_VERSION); // só chega aqui com os termos aceitos
     } catch (err) {
       setError(errorMessage(err));
       setBusy(false);
@@ -76,7 +78,7 @@ export default function Signup() {
             </div>
             <label className="flex items-start gap-2 text-sm text-gray-300">
               <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-1" />
-              <span>Li e concordo com a <Link to="/privacidade" target="_blank" className="underline">política de privacidade</Link>.</span>
+              <span>Li e aceito os <Link to="/termos" target="_blank" className="underline">termos de uso</Link> e a <Link to="/privacidade" target="_blank" className="underline">política de privacidade</Link>.</span>
             </label>
             {error && <p className="text-sm text-red-400" role="alert">{error}</p>}
             <button type="submit" disabled={busy || !accepted} className="w-full px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-md disabled:opacity-50 disabled:cursor-not-allowed">

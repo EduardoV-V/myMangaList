@@ -11,6 +11,7 @@ import Privacy from "./pages/Privacy";
 import Profile from "./pages/Profile";
 import ProfileEdit from "./pages/ProfileEdit";
 import Signup from "./pages/Signup";
+import Terms from "./pages/Terms";
 import Shelf from "./pages/Shelf";
 
 const Admin = lazy(() => import("./pages/Admin"));
@@ -25,6 +26,7 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/cadastro/:code" element={<Signup />} />
             <Route path="/privacidade" element={<Privacy />} />
+            <Route path="/termos" element={<Terms />} />
             <Route path="/u/:username" element={<Profile />} />
             <Route path="/perfil" element={<RequireAuth><ProfileEdit /></RequireAuth>} />
             <Route path="/conta" element={<RequireAuth><Account /></RequireAuth>} />
