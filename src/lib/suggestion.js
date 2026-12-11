@@ -1,4 +1,5 @@
 // Funções puras das sugestões de catálogo (usadas pelo site e pelos scripts de curadoria).
+import { DEFAULT_CATEGORY, categoryOf, isItemCategory } from "./categories.js";
 import { slugify } from "./prices.js";
 
 export const MAX_TITLE = 120;
@@ -10,9 +11,11 @@ const toCents = (reais) => (typeof reais === "number" && Number.isFinite(reais) 
 
 /** Uma coleção que veio do catálogo (tem catalogId) é uma CORREÇÃO; as demais são NOVAS. */
 export function suggestionTarget(collection) {
-  return collection.catalogId
-    ? { kind: "edit", targetId: String(collection.catalogId) }
-    : { kind: "new", targetId: slugify(collection.title ?? "") };
+  if (collection.catalogId) return { kind: "edit", targetId: String(collection.catalogId) };
+  // Mangá novo: o id é o nome. Demais categorias: o id do próprio item (nome + código), então
+  // "Zelda (Switch)" e "Zelda (Nintendo 64)" são sugestões diferentes e o admin pode juntar o que for repetido.
+  const own = categoryOf(collection) !== DEFAULT_CATEGORY && collection.libraryId;
+  return { kind: "new", targetId: own ? String(collection.libraryId) : slugify(collection.title ?? "") };
 }
 
 /** Monta o que será enviado. Não leva dados pessoais da coleção (volumes possuídos, valor pago). */
@@ -21,7 +24,8 @@ export function buildSuggestion(collection, note = "") {
   const title = cleanText(collection.title, MAX_TITLE);
   if (!title || !targetId) throw new Error("A coleção precisa de um nome.");
   if (!isHttpUrl(collection.coverUrl)) throw new Error("A capa precisa ser um link http(s) válido.");
-  const type = collection.type === "single" ? "single" : "collection";
+  const category = categoryOf(collection);
+  const type = isItemCategory(category) || collection.type === "single" ? "single" : "collection";
   const volumes =
     type === "single"
       ? []
@@ -33,6 +37,7 @@ export function buildSuggestion(collection, note = "") {
   return {
     kind,
     targetId,
+    category,
     title,
     type,
     coverUrl: collection.coverUrl.trim(),

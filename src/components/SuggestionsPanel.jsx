@@ -4,6 +4,7 @@ import { approveSuggestion, fetchPendingSuggestions, rejectSuggestion } from "..
 import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
 import { formatNumberForInput, parsePrice } from "../lib/prices";
 import { describeOverlay, makeOverlay } from "../lib/suggestion";
+import { DEFAULT_CATEGORY, getCategory, isItemCategory } from "../lib/categories";
 import { ACTIONS_URL } from "../config-admin";
 
 const INPUT = "w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100 text-sm";
@@ -16,6 +17,9 @@ const groupByTarget = (items) => {
 };
 
 function Card({ s, catalogIds, others, onDone }) {
+  const categoryId = s.category ?? DEFAULT_CATEGORY;
+  const category = getCategory(categoryId);
+  const item = isItemCategory(categoryId);
   const [current, setCurrent] = useState(undefined); // undefined: carregando; null: não existe no catálogo
   const [title, setTitle] = useState(s.title);
   const [coverUrl, setCoverUrl] = useState(s.coverUrl);
@@ -35,13 +39,13 @@ function Card({ s, catalogIds, others, onDone }) {
       return;
     }
     setCurrent(undefined);
-    fetchCatalogSeries(target)
+    fetchCatalogSeries(target, categoryId)
       .then((series) => !cancelled && setCurrent(series))
       .catch(() => !cancelled && setCurrent(null));
     return () => {
       cancelled = true;
     };
-  }, [mode, target]);
+  }, [mode, target, categoryId]);
 
   const ready = current !== undefined;
   // Edição de série que sumiu do catálogo: sem base para comparar, só dá para rejeitar.
@@ -90,12 +94,17 @@ function Card({ s, catalogIds, others, onDone }) {
     <li className="bg-gray-800 border border-gray-700 rounded-lg p-4">
       <p className="text-xs mb-3">
         <span className={`px-2 py-1 rounded font-bold ${mode === "edit" ? "bg-yellow-700" : "bg-green-700"}`}>
-          {mode === "edit" ? `Correção de «${current?.title ?? s.targetId}»` : "Nova coleção"}
+          {mode === "edit" ? `Correção de «${current?.title ?? s.targetId}»` : item ? `Novo item` : "Nova coleção"}
+        </span>
+        {categoryId !== DEFAULT_CATEGORY && (
+          <span className="ml-2 px-2 py-1 rounded font-bold bg-gray-600">{category.icon} {category.label}</span>
+        )}
+        <span>
         </span>
       </p>
       <label className="block text-xs text-gray-400 mb-3">
         Aplicar em (id da série no catálogo; um id novo cria uma série nova)
-        <input className={`${INPUT} mt-1`} list="catalog-ids" value={target} onChange={(e) => setTarget(e.target.value.trim())} />
+        <input className={`${INPUT} mt-1`} list={`catalog-ids-${categoryId}`} value={target} onChange={(e) => setTarget(e.target.value.trim())} />
       </label>
       <div className="flex gap-4 flex-wrap">
         {mode === "edit" && current && (
@@ -114,7 +123,7 @@ function Card({ s, catalogIds, others, onDone }) {
           <input className={field(changed.cover)} value={coverUrl} onChange={(e) => setCoverUrl(e.target.value)} aria-label="Link da capa" />
           {changed.cover && <p className="text-xs text-yellow-400">Capa alterada (compare as imagens ao lado).</p>}
           <div className="flex gap-2">
-            <select className={field(changed.type)} value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo">
+            <select className={field(changed.type)} value={type} onChange={(e) => setType(e.target.value)} aria-label="Tipo" disabled={item}>
               <option value="collection">Coleção (vários volumes)</option>
               <option value="single">Volume único</option>
             </select>
@@ -132,7 +141,7 @@ function Card({ s, catalogIds, others, onDone }) {
           )}
         </div>
       </div>
-      {type === "collection" && (
+      {type === "collection" && !item && (
         <details className="mt-3" open={volumeChanges > 0 && volumeChanges <= 12}>
           <summary className="cursor-pointer text-sm text-gray-300">
             Volumes ({finalVolumes.length}): editar antes de aceitar
@@ -166,7 +175,7 @@ function Card({ s, catalogIds, others, onDone }) {
       <div className="flex gap-3 mt-3">
         <button
           disabled={busy || !overlay}
-          onClick={() => run(() => approveSuggestion(s.id, { targetId: target, mode, overlay }))}
+          onClick={() => run(() => approveSuggestion(s.id, { targetId: target, mode, overlay, category: categoryId }))}
           className="px-4 py-2 rounded-md bg-green-700 hover:bg-green-600 text-white text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed"
         >
           Aceitar
@@ -176,7 +185,7 @@ function Card({ s, catalogIds, others, onDone }) {
             disabled={busy || !overlay}
             onClick={() =>
               run(async () => {
-                await approveSuggestion(s.id, { targetId: target, mode, overlay });
+                await approveSuggestion(s.id, { targetId: target, mode, overlay, category: categoryId });
                 await Promise.all(others.map((o) => rejectSuggestion(o.id)));
               }, [s.id, ...others.map((o) => o.id)])
             }
@@ -199,14 +208,16 @@ function Card({ s, catalogIds, others, onDone }) {
 
 export default function SuggestionsPanel({ onCount }) {
   const [items, setItems] = useState(null);
-  const [ids, setIds] = useState(new Set());
+  const [idsByCategory, setIdsByCategory] = useState({}); // categoria -> Set de ids do catálogo
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    Promise.all([fetchPendingSuggestions(), fetchCatalogIndex()])
-      .then(([list, index]) => {
+    fetchPendingSuggestions()
+      .then(async (list) => {
+        const categories = [...new Set(list.map((s) => s.category ?? DEFAULT_CATEGORY))];
+        const indexes = await Promise.all(categories.map((c) => fetchCatalogIndex(c)));
+        setIdsByCategory(Object.fromEntries(categories.map((c, i) => [c, new Set(indexes[i].map((e) => e.id))])));
         setItems(list);
-        setIds(new Set(index.map((e) => e.id)));
         onCount?.(list.length);
       })
       .catch((error) => {
@@ -239,11 +250,13 @@ export default function SuggestionsPanel({ onCount }) {
         <p className="text-gray-400">Nenhuma sugestão pendente.</p>
       ) : (
         <div className="space-y-6">
-          <datalist id="catalog-ids">
-            {[...ids].map((id) => (
-              <option key={id} value={id} />
-            ))}
-          </datalist>
+          {Object.entries(idsByCategory).map(([cat, ids]) => (
+            <datalist key={cat} id={`catalog-ids-${cat}`}>
+              {[...ids].map((id) => (
+                <option key={id} value={id} />
+              ))}
+            </datalist>
+          ))}
           {groupByTarget(items).map(([targetId, group]) => (
             <section key={targetId} className={group.length > 1 ? "border-l-4 border-yellow-600 pl-3" : ""}>
               {group.length > 1 && (
@@ -253,7 +266,7 @@ export default function SuggestionsPanel({ onCount }) {
               )}
               <ul className="space-y-4">
                 {group.map((s) => (
-                  <Card key={s.id} s={s} catalogIds={ids} others={group.filter((o) => o.id !== s.id)} onDone={done} />
+                  <Card key={s.id} s={s} catalogIds={idsByCategory[s.category ?? DEFAULT_CATEGORY] ?? new Set()} others={group.filter((o) => o.id !== s.id)} onDone={done} />
                 ))}
               </ul>
             </section>

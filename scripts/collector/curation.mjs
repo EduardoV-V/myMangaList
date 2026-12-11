@@ -97,6 +97,10 @@ export function applyCuration(series, curation) {
   return { series: result, applied, skipped };
 }
 
+/** Curadoria e catálogo por categoria: mangá fica onde sempre esteve; as demais têm arquivos próprios. */
+export const curationPath = (category = "manga") => (category === "manga" ? "data/curation.json" : `data/curation-${category}.json`);
+export const catalogDir = (category = "manga") => `public/catalog/${category}`;
+
 export const readCuration = (path = "data/curation.json") => (existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {});
 export const writeCuration = (curation, path = "data/curation.json") => {
   const sorted = Object.fromEntries(Object.entries(curation).sort(([a], [b]) => a.localeCompare(b)));
@@ -106,6 +110,7 @@ export const writeCuration = (curation, path = "data/curation.json") => {
 
 export function loadCatalog(dir = "public/catalog/manga") {
   const series = {};
+  if (!existsSync(`${dir}/series`)) return series; // categoria que ainda não tem catálogo
   for (const file of readdirSync(`${dir}/series`)) {
     const s = JSON.parse(readFileSync(`${dir}/series/${file}`, "utf8"));
     series[s.id] = s;
@@ -118,6 +123,7 @@ export function saveCatalog(before, after, dir = "public/catalog/manga") {
   const problems = validateCatalog(after);
   if (problems.length) throw new Error(`Catálogo incoerente, nada foi gravado:\n${problems.join("\n")}`);
   let written = 0;
+  mkdirSync(`${dir}/series`, { recursive: true });
   for (const [id, s] of Object.entries(after)) {
     if (JSON.stringify(s) === JSON.stringify(before[id])) continue;
     writeFileSync(`${dir}/series/${id}.json`, JSON.stringify(s));

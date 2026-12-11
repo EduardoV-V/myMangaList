@@ -19,6 +19,7 @@ import { saveOrder, saveVolumes } from "../data/collections";
 import { fetchGroups } from "../data/groups";
 import { useLibrary } from "../data/useLibrary";
 import { categoryOf, isCategoryId, getCategory } from "../lib/categories";
+import { normalizeText } from "../lib/text";
 import { collectionTotal, formatPrice } from "../lib/prices";
 import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
 import CollectionModal from "../components/CollectionModal";
@@ -48,6 +49,7 @@ function ShelfView({ categoryId }) {
   const [orderAsc, setOrderAsc] = useState(true);
   const [isEditingOrder, setIsEditingOrder] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
+  const [search, setSearch] = useState("");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -83,6 +85,13 @@ function ShelfView({ categoryId }) {
     }
     return list;
   }, [items, groups, activeGroup, sortOrder, orderAsc]);
+
+  // A busca só filtra a exibição; ao editar a ordem a lista completa volta, para não reordenar por engano.
+  const searching = normalizeText(search).length > 0 && !isEditingOrder;
+  const visible = useMemo(() => {
+    const q = normalizeText(search);
+    return searching ? displayed.filter((c) => normalizeText(c.title).includes(q)) : displayed;
+  }, [displayed, search, searching]);
 
   const selected = collections.find((c) => c.id === selectedId) ?? null;
   const totalSpent = items.reduce((sum, c) => sum + collectionTotal(c), 0);
@@ -135,13 +144,22 @@ function ShelfView({ categoryId }) {
             </Link>
             {category.catalog && (
               <Link
-                to="/catalog"
+                to={`/catalog/${categoryId}`}
                 className="bg-gray-700 hover:bg-gray-600 text-white font-bold px-6 py-3 rounded-lg text-lg transition-colors shadow-lg"
               >
                 Buscar no catálogo
               </Link>
             )}
           </div>
+
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={`Buscar em ${category.label}`}
+            aria-label="Buscar na estante"
+            className="w-full max-w-md mx-auto block px-4 py-2 mb-4 bg-gray-700 border border-gray-600 rounded-md text-gray-100"
+          />
 
           <SortSelector
             sortOrder={sortOrder}
@@ -166,9 +184,9 @@ function ShelfView({ categoryId }) {
           <h2 className="text-xl text-gray-400 py-12">
             {status === "loading" ? "Carregando..." : "Não foi possível carregar as coleções."}
           </h2>
-        ) : displayed.length === 0 ? (
+        ) : visible.length === 0 ? (
           <h2 className="text-xl text-gray-400 py-12">
-            {activeGroup ? "Este grupo ainda não tem itens." : category.collections ? "Nenhuma coleção encontrada" : "Nenhum item encontrado"}
+            {searching ? "Nada encontrado para esta busca." : activeGroup ? "Este grupo ainda não tem itens." : category.collections ? "Nenhuma coleção encontrada" : "Nenhum item encontrado"}
           </h2>
         ) : sortOrder === "custom" && isEditingOrder ? (
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -182,7 +200,7 @@ function ShelfView({ categoryId }) {
           </DndContext>
         ) : (
           <div className={GRID}>
-            {displayed.map((c) => (
+            {visible.map((c) => (
               <CollectionCard key={c.id} collection={c} onOpen={(col) => setSelectedId(col.id)} />
             ))}
           </div>

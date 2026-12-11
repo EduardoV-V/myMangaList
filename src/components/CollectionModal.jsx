@@ -6,7 +6,6 @@ export default function CollectionModal({ collection, onClose, onToggleOwned }) 
   const single = collection.type === "single";
   const category = getCategory(categoryOf(collection));
   const item = isItemCategory(collection);
-  const info = [collection.detail && `${category.detail}: ${collection.detail}`, collection.year && `Ano: ${collection.year}`].filter(Boolean);
   const ownedCount = collection.volumes.filter((v) => v.owned).length;
 
   return (
@@ -18,8 +17,6 @@ export default function CollectionModal({ collection, onClose, onToggleOwned }) 
             <p className="text-gray-400">
               {single ? progressLabel(collection) : `${ownedCount}/${collection.volumes.length} volumes adquiridos`}
             </p>
-            {info.length > 0 && <p className="text-gray-400 text-sm mt-1">{info.join(" · ")}</p>}
-            {collection.notes && <p className="text-gray-300 text-sm mt-2 whitespace-pre-line">{collection.notes}</p>}
             <p className="text-gray-300 mt-2 font-semibold">
               {item ? "Valor" : "Total desta coleção"}: R$ {formatPrice(collectionTotal(collection))}
             </p>

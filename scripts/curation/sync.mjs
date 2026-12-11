@@ -9,7 +9,8 @@
 // Credencial: variável FIREBASE_SERVICE_ACCOUNT (JSON da conta de serviço), guardada como segredo do GitHub.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { applyCuration, loadCatalog, mergeOverlay, readCuration, saveCatalog, writeCuration } from "../collector/curation.mjs";
+import { applyCuration, catalogDir, curationPath, loadCatalog, mergeOverlay, readCuration, saveCatalog, writeCuration } from "../collector/curation.mjs";
+import { CATEGORIES, isCategoryId } from "../../src/lib/categories.js";
 
 const IDS = "curation-ids.json";
 const EDIT_IDS = "curation-edit-ids.json"; // edições completas do admin (coleção catalogEdits)
@@ -35,7 +36,9 @@ if (flag("mark")) {
   process.exit(0);
 }
 
-const curation = readCuration();
+// Uma curadoria (data/curation[-categoria].json) por categoria.
+const curations = Object.fromEntries(CATEGORIES.map((c) => [c.id, readCuration(curationPath(c.id))]));
+const categoryOf = (value) => (isCategoryId(value) ? value : "manga");
 if (!flag("local")) {
   const db = await firestore();
   const snap = await db.collection("suggestions").where("status", "==", "approved").get();
@@ -46,27 +49,30 @@ if (!flag("local")) {
       console.log(`Ignorada ${doc.id}: sem dados finais.`);
       continue;
     }
-    mergeOverlay(curation, final.targetId, final.overlay);
+    mergeOverlay(curations[categoryOf(final.category ?? doc.data().category)], final.targetId, final.overlay);
     ids.push(doc.id);
   }
   // Edições completas do admin: valem no lugar de qualquer curadoria anterior da mesma série.
   const editIds = [];
   for (const doc of (await db.collection("catalogEdits").where("status", "==", "pending").get()).docs) {
     const e = doc.data();
-    curation[doc.id] = e.removed
+    curations[categoryOf(e.category)][doc.id] = e.removed
       ? { removed: true }
       : { replace: true, title: e.title, type: e.type, coverUrl: e.coverUrl, coverPriceCents: e.coverPriceCents ?? null, list: e.list ?? [] };
     editIds.push(doc.id);
   }
-  writeCuration(curation);
+  for (const c of CATEGORIES) if (c.id === "manga" || Object.keys(curations[c.id]).length) writeCuration(curations[c.id], curationPath(c.id));
   writeFileSync(IDS, JSON.stringify(ids));
   writeFileSync(EDIT_IDS, JSON.stringify(editIds));
   console.log(`${ids.length} sugestão(ões) aprovada(s) e ${editIds.length} edição(ões) do admin trazidas para data/curation.json.`);
 }
 
-const before = loadCatalog();
-const { series, applied, skipped } = applyCuration(before, curation);
-const written = saveCatalog(before, series);
-console.log(`Curadoria: ${applied.length} série(s) conferidas, ${written} arquivo(s) alterado(s).`);
-for (const s of skipped) console.log(`  ignorada: ${s}`);
+for (const c of CATEGORIES) {
+  if (!Object.keys(curations[c.id]).length) continue;
+  const before = loadCatalog(catalogDir(c.id));
+  const { series, applied, skipped } = applyCuration(before, curations[c.id]);
+  const written = saveCatalog(before, series, catalogDir(c.id));
+  console.log(`Curadoria (${c.id}): ${applied.length} item(ns) conferidos, ${written} arquivo(s) alterado(s).`);
+  for (const s of skipped) console.log(`  ignorada: ${s}`);
+}
 process.exit(0);

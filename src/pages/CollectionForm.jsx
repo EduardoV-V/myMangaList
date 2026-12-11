@@ -10,7 +10,7 @@ import {
 } from "../data/collections";
 import { fetchGroups, removeItemFromGroups, setItemGroups } from "../data/groups";
 import { sendSuggestion } from "../data/suggestions";
-import { DEFAULT_CATEGORY, MAX_DETAIL, MAX_NOTES, getCategory, isCategoryId, isItemCategory } from "../lib/categories";
+import { DEFAULT_CATEGORY, getCategory, isCategoryId, isItemCategory } from "../lib/categories";
 import { formatNumberForInput, parsePrice, slugify } from "../lib/prices";
 import { suggestionTarget } from "../lib/suggestion";
 
@@ -41,9 +41,6 @@ export default function CollectionForm() {
     title: "",
     coverUrl: "",
     coverPrice: "",
-    detail: "",
-    year: "",
-    notes: "",
     volumes: [],
   });
 
@@ -74,9 +71,6 @@ export default function CollectionForm() {
           title: data.title ?? "",
           coverUrl: data.coverUrl ?? "",
           coverPrice: formatNumberForInput(data.coverPrice),
-          detail: data.detail ?? "",
-          year: data.year ? String(data.year) : "",
-          notes: data.notes ?? "",
           volumes: data.volumes.map((v) => ({ ...v, pricePaid: formatNumberForInput(v.pricePaid) })),
         });
         setCollectionType(data.type === "single" ? "single" : "multi");
@@ -126,11 +120,7 @@ export default function CollectionForm() {
 
   const saveCollection = async () => {
     const single = item || collectionType === "single";
-    const year = formData.year.trim() ? Number(formData.year) : null;
-    if (year !== null && !(Number.isInteger(year) && year >= 1000 && year <= 2100)) {
-      alert("Ano inválido.");
-      return;
-    }
+
     if (single && formData.volumes.length > 1) {
       const ok = window.confirm(
         `Volume único mantém só um volume. Os outros ${formData.volumes.length - 1} serão removidos. Continuar?`
@@ -161,8 +151,6 @@ export default function CollectionForm() {
       category: categoryId,
       coverPrice: parsePrice(formData.coverPrice),
       volumes,
-      // Detalhes só existem nas categorias novas (mangás ficam como sempre foram).
-      ...(category.detail ? { detail: formData.detail.trim().slice(0, MAX_DETAIL), year, notes: formData.notes.trim().slice(0, MAX_NOTES) } : {}),
     };
 
     setSaving(true);
@@ -178,7 +166,7 @@ export default function CollectionForm() {
       }
       if (suggest && category.catalog) {
         try {
-          await sendSuggestion(user, { ...data, catalogId }, note);
+          await sendSuggestion(user, { ...data, catalogId, libraryId: savedId }, note);
         } catch (error) {
           console.error("Erro ao enviar sugestão:", error);
           alert(`A coleção foi salva, mas a sugestão não foi enviada: ${error.message}`);
@@ -301,23 +289,6 @@ export default function CollectionForm() {
                 placeholder="Ex: 34,90"
               />
             </div>
-
-            {category.detail && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="md:col-span-2">
-                  <label className={LABEL}>{category.detail} (opcional)</label>
-                  <input type="text" name="detail" maxLength={MAX_DETAIL} value={formData.detail} onChange={handleInputChange} className={INPUT} />
-                </div>
-                <div>
-                  <label className={LABEL}>Ano (opcional)</label>
-                  <input type="text" name="year" inputMode="numeric" maxLength={4} value={formData.year} onChange={handleInputChange} className={INPUT} placeholder="Ex: 1998" />
-                </div>
-                <div className="md:col-span-3">
-                  <label className={LABEL}>Observações (opcional)</label>
-                  <textarea name="notes" maxLength={MAX_NOTES} rows={3} value={formData.notes} onChange={handleInputChange} className={INPUT} placeholder="Estado de conservação, edição, número de série..." />
-                </div>
-              </div>
-            )}
 
             {groups.length > 0 && (
               <div>

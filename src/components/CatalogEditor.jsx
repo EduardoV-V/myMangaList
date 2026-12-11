@@ -7,6 +7,7 @@ import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
 import { fetchPendingEdit, fetchPendingEditIds, saveEdit } from "../data/catalogEdits";
 import { buildEdit, formFromEdit, formFromSeries } from "../lib/catalogEdit";
 import { slugify } from "../lib/prices";
+import { CATEGORIES, DEFAULT_CATEGORY, getCategory, isItemCategory, newItemId } from "../lib/categories";
 import { ACTIONS_URL } from "../config-admin";
 
 const INPUT = "w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100 text-sm";
@@ -37,7 +38,8 @@ function VolumeRow({ v, index, last, onChange, onMove, onRemove }) {
   );
 }
 
-function Editor({ initial, pending, isTaken, onSaved, onCancel }) {
+function Editor({ initial, categoryId, pending, isTaken, onSaved, onCancel }) {
+  const item = isItemCategory(categoryId);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -59,12 +61,15 @@ function Editor({ initial, pending, isTaken, onSaved, onCancel }) {
     try {
       if (remove) {
         if (!window.confirm(`Remover «${form.title}» do catálogo? A coleta não vai trazê-la de volta.`)) return;
-        await saveEdit(form.id, { removed: true, title: form.title });
+        await saveEdit(form.id, { removed: true, title: form.title }, categoryId);
       } else {
-        if (form.isNew && (!form.id || isTaken(form.id))) throw new Error("Escolha um id novo e único para a coleção.");
-        await saveEdit(form.id, buildEdit(form));
+        // Itens de outras categorias ganham um id único (o mesmo título pode existir em versões diferentes, ex.: Switch e N64).
+        const id = form.isNew && item ? newItemId(categoryId, form.title, slugify(form.title)) : form.id;
+        if (form.isNew && (!id || isTaken(id))) throw new Error("Escolha um id novo e único para a coleção.");
+        await saveEdit(id, buildEdit({ ...form, type: item ? "single" : form.type }), categoryId);
+        return onSaved("salva", id);
       }
-      onSaved(remove ? "removida" : "salva", form.id);
+      onSaved("removida", form.id);
     } catch (e) {
       console.error("Erro ao salvar edição:", e);
       setError(e.message || "Não foi possível salvar.");
@@ -79,25 +84,25 @@ function Editor({ initial, pending, isTaken, onSaved, onCancel }) {
       <div className="flex gap-4 flex-wrap">
         <CoverImage src={form.coverUrl || form.volumes[0]?.coverUrl} alt="capa" className="w-28 h-40 object-cover rounded" />
         <div className="grow min-w-60 space-y-2">
-          {form.isNew && (
+          {form.isNew && !item && (
             <label className="block text-xs text-gray-400">
               Id (endereço no catálogo)
               <input className={`${INPUT} mt-1`} value={form.id} onChange={(e) => set({ id: slugify(e.target.value) })} />
             </label>
           )}
-          <input className={INPUT} value={form.title} onChange={(e) => set(form.isNew ? { title: e.target.value, id: slugify(e.target.value) } : { title: e.target.value })} placeholder="Nome da coleção" aria-label="Nome" />
+          <input className={INPUT} value={form.title} onChange={(e) => set(form.isNew && !item ? { title: e.target.value, id: slugify(e.target.value) } : { title: e.target.value })} placeholder={item ? "Nome do item (ex.: Zelda Ocarina of Time (Switch))" : "Nome da coleção"} aria-label="Nome" />
           <input className={INPUT} value={form.coverUrl} onChange={(e) => set({ coverUrl: e.target.value })} placeholder="Link da capa (vazio = capa do volume 1)" aria-label="Capa da coleção" />
           <div className="flex gap-2">
-            <select className={INPUT} value={form.type} onChange={(e) => set({ type: e.target.value })} aria-label="Tipo">
+            {!item && <select className={INPUT} value={form.type} onChange={(e) => set({ type: e.target.value })} aria-label="Tipo">
               <option value="collection">Coleção (vários volumes)</option>
               <option value="single">Volume único</option>
-            </select>
+            </select>}
             <input className={INPUT} value={form.price} onChange={(e) => set({ price: e.target.value })} placeholder="Valor de capa (ex: 34,90)" aria-label="Valor de capa" />
           </div>
         </div>
       </div>
 
-      {form.type === "collection" && (
+      {form.type === "collection" && !item && (
         <div className="space-y-2">
           <p className="text-sm text-gray-300">
             {form.volumes.length} volume(s). A numeração segue a ordem da lista: arraste (⠿) ou use ↑ ↓. Remover um volume renumera os seguintes.
@@ -138,6 +143,8 @@ function Editor({ initial, pending, isTaken, onSaved, onCancel }) {
 }
 
 export default function CatalogEditor() {
+  const [categoryId, setCategoryId] = useState(DEFAULT_CATEGORY);
+  const item = isItemCategory(categoryId);
   const [index, setIndex] = useState(null);
   const [pendingIds, setPendingIds] = useState(new Set());
   const [search, setSearch] = useState("");
@@ -147,7 +154,9 @@ export default function CatalogEditor() {
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
-    Promise.all([fetchCatalogIndex(), fetchPendingEditIds()])
+    setIndex(null);
+    setFailed(false);
+    Promise.all([fetchCatalogIndex(categoryId), fetchPendingEditIds()])
       .then(([list, ids]) => {
         setIndex(list);
         setPendingIds(new Set(ids));
@@ -156,7 +165,7 @@ export default function CatalogEditor() {
         console.error("Erro ao carregar o catálogo:", error);
         setFailed(true);
       });
-  }, []);
+  }, [categoryId]);
   useEffect(load, [load]);
 
   const results = useMemo(() => {
@@ -168,7 +177,7 @@ export default function CatalogEditor() {
     setLoadingId(id);
     setMessage("");
     try {
-      const series = await fetchCatalogSeries(id).catch(() => null);
+      const series = await fetchCatalogSeries(id, categoryId).catch(() => null);
       const edit = await fetchPendingEdit(id);
       if (edit && !edit.removed) setEditing({ initial: formFromEdit(id, edit, series?.title), pending: true });
       else if (series) setEditing({ initial: formFromSeries(series), pending: Boolean(edit?.removed) });
@@ -180,7 +189,7 @@ export default function CatalogEditor() {
 
   const startNew = () => {
     setMessage("");
-    setEditing({ initial: { id: "", isNew: true, base: "", title: "", type: "collection", coverUrl: "", price: "", volumes: [{ key: 0, title: "", coverUrl: "" }] }, pending: false });
+    setEditing({ initial: { id: "", isNew: true, base: "", title: "", type: item ? "single" : "collection", coverUrl: "", price: "", volumes: item ? [] : [{ key: 0, title: "", coverUrl: "" }] }, pending: false });
   };
 
   const saved = (what, id) => {
@@ -195,8 +204,8 @@ export default function CatalogEditor() {
   if (editing) {
     return (
       <div>
-        <h2 className="text-xl font-bold mb-4">{editing.initial.isNew ? "Nova coleção" : editing.initial.title}</h2>
-        <Editor key={editing.initial.id || "new"} initial={editing.initial} pending={editing.pending} isTaken={(id) => index.some((e) => e.id === id)} onSaved={saved} onCancel={() => setEditing(null)} />
+        <h2 className="text-xl font-bold mb-4">{editing.initial.isNew ? (item ? "Novo item" : "Nova coleção") : editing.initial.title}</h2>
+        <Editor key={editing.initial.id || "new"} categoryId={categoryId} initial={editing.initial} pending={editing.pending} isTaken={(id) => index.some((e) => e.id === id)} onSaved={saved} onCancel={() => setEditing(null)} />
       </div>
     );
   }
@@ -210,7 +219,10 @@ export default function CatalogEditor() {
         </p>
       )}
       <div className="flex gap-2 mb-4">
-        <input className={INPUT} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Buscar entre ${index.length} coleções`} aria-label="Buscar coleção" />
+        <select className={`${INPUT} max-w-48`} value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setSearch(""); }} aria-label="Categoria">
+          {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.label}</option>)}
+        </select>
+        <input className={INPUT} value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Buscar em ${getCategory(categoryId).label}: ${index.length} no catálogo`} aria-label="Buscar coleção" />
         <button className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold whitespace-nowrap" onClick={startNew}>+ Nova</button>
       </div>
       <ul className="space-y-2">
@@ -219,7 +231,7 @@ export default function CatalogEditor() {
             <button onClick={() => open(e.id)} disabled={loadingId === e.id} className="w-full flex items-center gap-3 text-left bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-md p-2">
               <CoverImage src={e.coverUrl} alt="" className="w-10 h-14 object-cover rounded" />
               <span className="grow">
-                {e.title} <span className="text-xs text-gray-400">· {e.type === "single" ? "volume único" : `${e.volumeCount} volume(s)`}</span>
+                {e.title} <span className="text-xs text-gray-400">{item ? "" : e.type === "single" ? "· volume único" : `· ${e.volumeCount} volume(s)`}</span>
               </span>
               {pendingIds.has(e.id) && <span className="text-xs px-2 py-1 rounded bg-yellow-700">edição pendente</span>}
             </button>

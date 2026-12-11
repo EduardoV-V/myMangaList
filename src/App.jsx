@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { HashRouter, Route, Routes } from "react-router-dom";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import RequireAuth from "./auth/RequireAuth";
 import Footer from "./components/Footer";
@@ -31,7 +31,8 @@ export default function App() {
             <Route path="/add-collection" element={<RequireAuth><CollectionForm /></RequireAuth>} />
             <Route path="/edit-collection/:id" element={<RequireAuth><CollectionForm /></RequireAuth>} />
             <Route path="/admin" element={<RequireAuth admin><Admin /></RequireAuth>} />
-          <Route path="/catalog" element={<RequireAuth><Catalog /></RequireAuth>} />
+          <Route path="/catalog" element={<Navigate to="/catalog/manga" replace />} />
+          <Route path="/catalog/:category" element={<RequireAuth><Catalog /></RequireAuth>} />
           </Routes>
         </Suspense>
         <Footer />

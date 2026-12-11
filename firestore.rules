@@ -45,7 +45,8 @@ service cloud.firestore {
     match /suggestions/{id} {
       function valid() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['uid', 'kind', 'targetId', 'title', 'type', 'coverUrl', 'coverPrice', 'volumes', 'note', 'status', 'createdAt'])
+        return d.keys().hasOnly(['uid', 'kind', 'targetId', 'category', 'title', 'type', 'coverUrl', 'coverPrice', 'volumes', 'note', 'status', 'createdAt'])
+          && (!('category' in d) || d.category in ['manga', 'hq', 'livro', 'cd', 'vinil', 'dvd', 'vhs', 'figure', 'jogo', 'tcg', 'miniatura'])
           && d.keys().hasAll(['uid', 'kind', 'targetId', 'title', 'type', 'coverUrl', 'coverPrice', 'volumes', 'note', 'status', 'createdAt'])
           && d.uid == request.auth.uid
           && d.targetId is string && d.targetId.size() > 0 && d.targetId.size() <= 120

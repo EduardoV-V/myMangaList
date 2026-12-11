@@ -18,7 +18,6 @@ function CardContent({ collection }) {
         style={{ width: "150px", height: getCategory(categoryOf(collection)).square ? "150px" : "225px" }}
       />
       <h2 className="text-center font-bold mt-3 text-gray-100">{collection.title}</h2>
-      {collection.detail && getCategory(categoryOf(collection)).detail && <p className="text-center text-xs text-gray-400">{collection.detail}</p>}
       <p className="text-center text-xs text-gray-400 mt-1">{progressLabel(collection)}</p>
     </>
   );

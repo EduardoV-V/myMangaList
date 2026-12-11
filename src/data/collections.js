@@ -13,7 +13,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "../firebase";
-import { DEFAULT_CATEGORY, categoryOf } from "../lib/categories";
+import { DEFAULT_CATEGORY, categoryOf, isItemCategory, newItemId } from "../lib/categories";
 import { slugify, toNumber } from "../lib/prices";
 
 const SYNC_INTERVAL_MS = 15 * 60 * 1000;
@@ -81,27 +81,28 @@ export async function fetchCollection(uid, id) {
 export async function createCollection(uid, data) {
   const slug = slugify(data.title);
   if (!slug) throw new Error("O nome precisa ter ao menos uma letra ou número.");
-  // Só os mangás usam o id puro (é o id do catálogo); as outras categorias levam o prefixo para não colidir.
-  const base = (data.category ?? DEFAULT_CATEGORY) === DEFAULT_CATEGORY ? slug : `${data.category}-${slug}`;
-  let id = base;
-  for (let n = 2; (await getDoc(itemRef(uid, id))).exists(); n++) id = `${base}-${n}`;
+  const category = data.category ?? DEFAULT_CATEGORY;
+  // Mangá: o id é o nome (acrescenta -2, -3 se repetir). Demais categorias: nome + código aleatório (nunca colide).
+  let id = newItemId(category, data.title, slug);
+  if (category === DEFAULT_CATEGORY) for (let n = 2; (await getDoc(itemRef(uid, id))).exists(); n++) id = `${slug}-${n}`;
   await setDoc(itemRef(uid, id), data);
   return id;
 }
 
 /** Copia um título do catálogo para a biblioteca do usuário (nenhum volume marcado). */
-export async function addFromCatalog(uid, series) {
+export async function addFromCatalog(uid, series, category = DEFAULT_CATEGORY) {
   if ((await getDoc(itemRef(uid, series.id))).exists()) {
     throw new Error("Este título já está na sua coleção.");
   }
   const volumes =
     series.type === "single" && series.volumes.length === 0
-      ? [{ id: 1, title: series.title, coverUrl: series.coverUrl, owned: false, pricePaid: null }]
+      ? [{ id: 1, title: series.title, coverUrl: series.coverUrl, owned: isItemCategory(category), pricePaid: null }]
       : series.volumes.map((v) => ({ id: v.n, title: v.title, coverUrl: v.coverUrl, owned: false, pricePaid: null }));
   await setDoc(itemRef(uid, series.id), {
     title: series.title,
     coverUrl: series.coverUrl,
     type: series.type,
+    category,
     coverPrice: series.coverPriceCents == null ? null : series.coverPriceCents / 100,
     volumes,
     catalogId: series.id,

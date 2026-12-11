@@ -4,11 +4,12 @@ import { useAuth } from "../auth/AuthContext";
 import ProfileImage from "../components/ProfileImages";
 import { fetchCollections } from "../data/collections";
 import { fetchMyProfile, saveMyProfile } from "../data/profiles";
+import { categoryOf, getCategory } from "../lib/categories";
 import { normalizeText } from "../lib/text";
 import {
   COLLECTION_TYPES,
   MAX_BIO,
-  MAX_SHELVES,
+  MAX_CUSTOM,
   MAX_SHOWCASES,
   SHOWCASE_TYPES,
   STAT_KEYS,
@@ -34,18 +35,18 @@ function Picker({ library, selected, max, onChange }) {
   };
   return (
     <div>
-      <input className={INPUT} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar na minha coleção" />
+      <input className={INPUT} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar na minha estante" />
       <p className="text-xs text-gray-400 my-2">{selected.length} de {max} escolhidas</p>
       <ul className="max-h-48 overflow-y-auto border border-gray-700 rounded-md divide-y divide-gray-700">
         {list.map((c) => (
           <li key={c.id}>
             <label className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-gray-700">
               <input type="checkbox" checked={selected.includes(c.id)} disabled={!selected.includes(c.id) && selected.length >= max} onChange={() => toggle(c.id)} />
-              {c.title}
+              {getCategory(categoryOf(c)).icon} {c.title}
             </label>
           </li>
         ))}
-        {list.length === 0 && <li className="px-3 py-2 text-sm text-gray-400">Nenhuma coleção encontrada.</li>}
+        {list.length === 0 && <li className="px-3 py-2 text-sm text-gray-400">Nada encontrado.</li>}
       </ul>
     </div>
   );
@@ -68,7 +69,7 @@ export default function ProfileEdit() {
           setForm(settings);
           setPrevious(settings.username);
         }
-        setLibrary(lib.filter((c) => c.category === "manga")); // vitrines só com mangás por enquanto
+        setLibrary(lib);
         setStatus("ready");
       })
       .catch((error) => {
@@ -92,7 +93,7 @@ export default function ProfileEdit() {
   const canAdd = (type) => {
     if (form.showcases.length >= MAX_SHOWCASES) return false;
     const count = form.showcases.filter((s) => s.type === type).length;
-    return SHOWCASE_TYPES[type].unique ? count === 0 : count < MAX_SHELVES;
+    return SHOWCASE_TYPES[type].unique ? count === 0 : count < MAX_CUSTOM;
   };
 
   const usernameProblem = form.username ? validateUsername(form.username) : null;
@@ -156,7 +157,7 @@ export default function ProfileEdit() {
                   </label>
                   <label className="flex items-start gap-2">
                     <input type="radio" checked={form.visibility === "public"} onChange={() => set({ visibility: "public" })} className="mt-1" />
-                    <span><strong>Público:</strong> qualquer pessoa com o link vê também a bio, os tipos de coleção e as vitrines que você ativar, sem precisar de conta.</span>
+                    <span><strong>Público:</strong> qualquer pessoa com o link vê também a bio, as insígnias do que você coleciona e as vitrines que você ativar, sem precisar de conta.</span>
                   </label>
                 </div>
               </div>
@@ -183,7 +184,7 @@ export default function ProfileEdit() {
                 <p className="text-xs text-gray-500 text-right">{form.bio.length}/{MAX_BIO}</p>
               </div>
               <div>
-                <label className={LABEL}>O que eu coleciono</label>
+                <label className={LABEL}>O que eu coleciono (insígnias)</label>
                 <div className="flex flex-wrap gap-2">
                   {COLLECTION_TYPES.map((t) => {
                     const on = form.types.includes(t.id);
@@ -200,7 +201,7 @@ export default function ProfileEdit() {
 
             <section className={BOX}>
               <h2 className="text-lg font-bold">Vitrines</h2>
-              <p className="text-xs text-gray-400">Só aparecem no perfil público. Ative, desative e reordene como quiser.</p>
+              <p className="text-xs text-gray-400">Suas coleções não aparecem no perfil, só o que você colocar aqui (e só no perfil público). Ative, desative e reordene como quiser.</p>
               {form.showcases.map((s, i) => (
                 <div key={s.id} className="border border-gray-700 rounded-lg p-4 space-y-3">
                   <div className="flex items-center gap-3 flex-wrap">

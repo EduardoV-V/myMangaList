@@ -30,11 +30,12 @@ test("normalizeSettings: limites, tipos válidos, uma vitrine única de cada e n
   assert.equal(s.visibility, "private");
   assert.equal(s.avatarUrl, "");
   assert.equal(s.bio.length, 300);
-  assert.deepEqual(s.types, ["manga", "cards"]);
+  assert.deepEqual(s.types, ["manga", "tcg"]); // "cards" (id antigo) virou "tcg"
   assert.equal(s.showcases.filter((x) => x.type === "favorites").length, 1);
   assert.equal(s.showcases[0].title, "Coleções favoritas");
   assert.equal(s.showcases[0].ids.length, 5);
-  assert.equal(s.showcases.filter((x) => x.type === "shelf").length, 5);
+  assert.equal(s.showcases.filter((x) => x.type === "custom").length, 4); // "shelf" antigo vira "custom", no máximo 4
+  assert.equal(s.showcases.find((x) => x.type === "custom").ids.length, 1);
 });
 
 test("perfil privado publica só nome, foto e banner", () => {
@@ -44,10 +45,10 @@ test("perfil privado publica só nome, foto e banner", () => {
 
 test("perfil público: favoritas, estante, completas e estatísticas; vitrine desativada não sai", () => {
   const fav = { ...newShowcase("favorites"), id: "f", ids: ["tokyo-ghoul", "removida", "chainsaw-man"] };
-  const shelf = { ...newShowcase("shelf"), id: "s", title: "Edições de luxo", ids: ["look-back"] };
+  const shelf = { ...newShowcase("custom"), id: "s", title: "Edições de luxo", ids: ["look-back", "tokyo-ghoul", "chainsaw-man"] };
   const done = { ...newShowcase("completed"), id: "c" };
   const stats = { ...newShowcase("stats"), id: "t" }; // total investido desligado por padrão
-  const off = { ...newShowcase("shelf"), id: "o", enabled: false, ids: ["look-back"] };
+  const off = { ...newShowcase("custom"), id: "o", enabled: false, ids: ["look-back"] };
   const pub = buildPublicProfile({ username: "edu", visibility: "public", types: ["manga"], bio: "oi", showcases: [fav, shelf, done, stats, off] }, lib, "u1");
   assert.equal(pub.showcases.length, 4);
   assert.deepEqual(pub.showcases[0].items.map((c) => [c.id, c.owned, c.total]), [["tokyo-ghoul", 2, 2], ["chainsaw-man", 2, 3]]);
@@ -57,4 +58,22 @@ test("perfil público: favoritas, estante, completas e estatísticas; vitrine de
   assert.deepEqual(pub.showcases[3].stats, { collections: 3, volumes: 5, completion: 83 });
   const withMoney = buildPublicProfile({ username: "edu", visibility: "public", showcases: [{ ...stats, stats: { invested: true } }] }, lib, "u1");
   assert.deepEqual(withMoney.showcases[0].stats, { invested: 138.9 });
+});
+
+test("perfil público: sem vitrines só mostra insígnias; custom com menos de 3 itens some; 'procurando' mistura categorias", () => {
+  const items = [
+    { id: "jogo-zelda-1", title: "Zelda", category: "jogo", type: "single", coverUrl: "https://i/z.jpg", volumes: [{ id: 1, owned: false }] },
+    { id: "vinil-x-2", title: "Disco", category: "vinil", type: "single", coverUrl: "https://i/d.jpg", volumes: [{ id: 1, owned: true }] },
+    ...lib,
+  ];
+  const base = { username: "edu", visibility: "public", types: ["jogo", "comics", "xx"] };
+  const none = buildPublicProfile({ ...base, showcases: [] }, items, "u1");
+  assert.deepEqual(none.types, ["jogo", "hq"]);
+  assert.deepEqual(none.showcases, []);
+  const custom = { ...newShowcase("custom"), id: "c", ids: ["jogo-zelda-1", "vinil-x-2"] };
+  const wanted = { ...newShowcase("wanted"), id: "w", title: "Em busca", ids: ["jogo-zelda-1", "vinil-x-2"] };
+  const pub = buildPublicProfile({ ...base, showcases: [custom, wanted] }, items, "u1");
+  assert.equal(pub.showcases.length, 1);
+  assert.equal(pub.showcases[0].title, "Em busca");
+  assert.deepEqual(pub.showcases[0].items.map((c) => c.category), ["jogo", "vinil"]);
 });

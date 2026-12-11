@@ -5,6 +5,7 @@ import CoverImage from "../components/CoverImage";
 import ProfileImage from "../components/ProfileImages";
 import { fetchPublicProfile } from "../data/profiles";
 import { COLLECTION_TYPES, STAT_KEYS } from "../lib/profile";
+import { isItemCategory } from "../lib/categories";
 import { formatPrice } from "../lib/prices";
 
 const TYPE_BY_ID = Object.fromEntries(COLLECTION_TYPES.map((t) => [t.id, t]));
@@ -39,7 +40,7 @@ function Showcase({ s }) {
             <CoverImage src={c.coverUrl} alt={c.title} loading="lazy" className="rounded-lg mx-auto object-cover shadow-md" style={{ width: "150px", height: "225px" }} />
             <h3 className="text-center font-bold mt-3 text-sm grow">{c.title}</h3>
             <p className="text-center text-xs text-gray-400 mt-1">
-              {c.type === "single" ? (c.owned ? "Tenho" : "Volume único") : `${c.owned}/${c.total} volumes`}
+              {isItemCategory(c.category) ? (s.type === "wanted" ? "Procurando" : c.owned ? "Tenho" : "") : c.type === "single" ? (c.owned ? "Tenho" : "Volume único") : `${c.owned}/${c.total} volumes`}
             </p>
           </div>
         ))}

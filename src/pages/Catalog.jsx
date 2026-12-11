@@ -1,14 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
 import { addFromCatalog, fetchCollections } from "../data/collections";
+import { getCategory, isCategoryId, isItemCategory } from "../lib/categories";
 import { normalizeText } from "../lib/text";
 import CoverImage from "../components/CoverImage";
 
 const PAGE_SIZE = 60;
 
 export default function Catalog() {
+  const { category: categoryId } = useParams();
+  if (!isCategoryId(categoryId)) return <Navigate to="/" replace />;
+  return <CatalogView key={categoryId} categoryId={categoryId} />;
+}
+
+function CatalogView({ categoryId }) {
+  const category = getCategory(categoryId);
+  const item = isItemCategory(categoryId);
   const { user } = useAuth();
   const uid = user.uid;
   const [index, setIndex] = useState(null);
@@ -22,7 +31,7 @@ export default function Catalog() {
   useEffect(() => {
     let cancelled = false;
     Promise.all([
-      fetchCatalogIndex().catch((error) => {
+      fetchCatalogIndex(categoryId).catch((error) => {
         console.error("[CATÁLOGO ESTÁTICO] Falha:", error);
         throw error;
       }),
@@ -43,7 +52,7 @@ export default function Catalog() {
     return () => {
       cancelled = true;
     };
-  }, [uid]);
+  }, [uid, categoryId]);
 
   const results = useMemo(() => {
     if (!index) return [];
@@ -62,7 +71,7 @@ export default function Catalog() {
   const add = async (id) => {
     setBusyId(id);
     try {
-      await addFromCatalog(uid, await fetchCatalogSeries(id));
+      await addFromCatalog(uid, await fetchCatalogSeries(id, categoryId), categoryId);
       setMine((prev) => new Set(prev).add(id));
     } catch (error) {
       console.error("Erro ao adicionar:", error);
@@ -76,8 +85,8 @@ export default function Catalog() {
     <div className="min-h-screen bg-gray-900 text-gray-100 w-full py-8 px-4">
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6">
-          <h1 className="text-3xl font-bold text-blue-400">Catálogo</h1>
-          <Link to="/c/manga" className="text-gray-400 hover:text-gray-100 px-4 py-2">Mangás</Link>
+          <h1 className="text-3xl font-bold text-blue-400">Catálogo · {category.icon} {category.label}</h1>
+          <Link to={`/c/${categoryId}`} className="text-gray-400 hover:text-gray-100 px-4 py-2">← {category.label}</Link>
         </div>
 
         <input
@@ -96,7 +105,7 @@ export default function Catalog() {
         ) : !index ? (
           <p className="text-gray-400">Carregando...</p>
         ) : results.length === 0 ? (
-          <p className="text-gray-400">Nenhum título encontrado. Você pode cadastrar manualmente na Home.</p>
+          <p className="text-gray-400">{index.length === 0 ? "O catálogo desta categoria ainda está vazio: ele cresce com as sugestões dos usuários. Cadastre o seu item manualmente e sugira-o ao catálogo." : "Nenhum título encontrado. Você pode cadastrar manualmente na estante."}</p>
         ) : (
           <>
             <div className="grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-4">
@@ -111,7 +120,7 @@ export default function Catalog() {
                   />
                   <h2 className="text-center font-bold mt-3 text-gray-100 grow">{s.title}</h2>
                   <p className="text-center text-xs text-gray-400 mt-1">
-                    {s.type === "single" ? "Volume Único" : `${s.volumeCount} volumes`}
+                    {item ? "" : s.type === "single" ? "Volume Único" : `${s.volumeCount} volumes`}
                   </p>
                   <button
                     onClick={() => add(s.id)}

@@ -16,9 +16,9 @@ export async function fetchPendingEditIds() {
 }
 
 /** `edit`: { title, type, coverUrl, coverPriceCents, list } (ver lib/catalogEdit.js) ou { removed: true }. */
-export async function saveEdit(id, edit) {
+export async function saveEdit(id, edit, category = "manga") {
   const data = edit.removed
-    ? { removed: true, title: edit.title ?? id, type: "single", coverUrl: "", coverPriceCents: null, list: [] }
-    : { removed: false, ...edit };
+    ? { removed: true, category, title: edit.title ?? id, type: "single", coverUrl: "", coverPriceCents: null, list: [] }
+    : { removed: false, category, ...edit };
   await setDoc(doc(db, "catalogEdits", id), { ...data, status: "pending", updatedAt: serverTimestamp() });
 }

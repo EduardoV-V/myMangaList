@@ -1,14 +1,18 @@
 import test from "node:test";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { applyCuration, catalogDir, curationPath, loadCatalog, saveCatalog } from "./curation.mjs";
+import { buildSuggestion, suggestionTarget } from "../../src/lib/suggestion.js";
 import assert from "node:assert/strict";
-import { CATEGORIES, categoryOf, getCategory, isCategoryId, isItemCategory } from "../../src/lib/categories.js";
+import { CATEGORIES, newItemId, categoryOf, getCategory, isCategoryId, isItemCategory } from "../../src/lib/categories.js";
 import { progressLabel } from "../../src/lib/prices.js";
 import { buildPublicProfile } from "../../src/lib/profile.js";
 
-test("categorias: ids únicos, só mangá e HQ têm coleções, só mangá tem catálogo", () => {
+test("categorias: ids únicos, só mangá e HQ têm coleções, todas têm catálogo", () => {
   const ids = CATEGORIES.map((c) => c.id);
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(CATEGORIES.filter((c) => c.collections).map((c) => c.id), ["manga", "hq"]);
-  assert.deepEqual(CATEGORIES.filter((c) => c.catalog).map((c) => c.id), ["manga"]);
+  assert.ok(CATEGORIES.every((c) => c.catalog));
   for (const id of ["livro", "cd", "vinil", "dvd", "vhs", "figure", "jogo", "tcg", "miniatura", "hq"]) assert.ok(isCategoryId(id), id);
 });
 
@@ -36,4 +40,33 @@ test("perfil público só mostra mangás", () => {
   const settings = { username: "teste", visibility: "public", showcases: [{ id: "s", type: "stats", title: "", enabled: true, stats: { collections: true } }] };
   const profile = buildPublicProfile(settings, library, "uid1");
   assert.equal(profile.showcases[0].stats.collections, 1);
+});
+
+test("ids: mangá mantém o slug; outras categorias ganham sufixo único (mesmo título, versões diferentes)", () => {
+  assert.equal(newItemId("manga", "Naruto", "naruto"), "naruto");
+  const a = newItemId("jogo", "Zelda OoT (Switch)", "zelda-oot-switch");
+  const b = newItemId("jogo", "Zelda OoT (Switch)", "zelda-oot-switch");
+  assert.match(a, /^jogo-zelda-oot-switch-[0-9a-f]{8}$/);
+  assert.notEqual(a, b);
+});
+
+test("sugestão de item novo usa o id da biblioteca e carrega a categoria", () => {
+  assert.deepEqual(suggestionTarget({ category: "jogo", libraryId: "jogo-x-1234abcd", title: "X" }), { kind: "new", targetId: "jogo-x-1234abcd" });
+  assert.deepEqual(suggestionTarget({ category: "jogo", catalogId: "jogo-y-1", title: "Y" }), { kind: "edit", targetId: "jogo-y-1" });
+  const s = buildSuggestion({ category: "jogo", libraryId: "jogo-x-1234abcd", title: "X", coverUrl: "https://c/x.jpg", type: "collection", volumes: [{ title: "v" }] }, "");
+  assert.equal(s.category, "jogo");
+  assert.equal(s.type, "single");
+  assert.deepEqual(s.volumes, []);
+});
+
+test("curadoria por categoria: arquivos próprios e catálogo que ainda não existe", () => {
+  assert.equal(curationPath("manga"), "data/curation.json");
+  assert.equal(curationPath("jogo"), "data/curation-jogo.json");
+  const dir = `${mkdtempSync(`${tmpdir()}/cat-`)}/public/catalog/jogo`;
+  assert.deepEqual(loadCatalog(dir), {});
+  const { series } = applyCuration({}, { "jogo-x-1": { replace: true, title: "X", type: "single", coverUrl: "https://c/x.jpg", list: [] } });
+  assert.equal(saveCatalog({}, series, dir), 1);
+  assert.ok(existsSync(`${dir}/index.json`));
+  assert.equal(loadCatalog(dir)["jogo-x-1"].title, "X");
+  assert.equal(catalogDir("jogo"), "public/catalog/jogo");
 });

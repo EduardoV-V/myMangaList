@@ -5,6 +5,7 @@
 //   profiles/{username}     o que qualquer pessoa com o link vê, montado a partir das configurações e da biblioteca
 // Perfil privado publica só nome de usuário, foto e banner.
 
+import { CATEGORIES, categoryOf } from "./categories.js";
 import { collectionTotal } from "./prices.js";
 
 export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
@@ -12,26 +13,21 @@ const RESERVED = ["admin", "administrador", "suporte", "support", "mymangalist",
 
 export const MAX_BIO = 300;
 export const MAX_SHOWCASES = 8;
-export const MAX_SHELVES = 5;
+export const MAX_CUSTOM = 4; // vitrines customizáveis
+export const CUSTOM_MIN = 3; // itens por vitrine customizável (menos que isso não aparece no perfil público)
+export const CUSTOM_MAX = 5;
 
 /** Tipos de coleção que o usuário pode exibir. O ícone é provisório (troque pelo do design). */
-export const COLLECTION_TYPES = [
-  { id: "manga", label: "Mangás", icon: "📚" },
-  { id: "comics", label: "HQs e quadrinhos", icon: "💥" },
-  { id: "novels", label: "Light novels e livros", icon: "📖" },
-  { id: "figures", label: "Action figures", icon: "🗿" },
-  { id: "cards", label: "Cards", icon: "🃏" },
-  { id: "games", label: "Games", icon: "🎮" },
-  { id: "music", label: "Discos e música", icon: "💿" },
-  { id: "movies", label: "Filmes e séries", icon: "📀" },
-  { id: "posters", label: "Posters e artbooks", icon: "🖼️" },
-  { id: "other", label: "Outras", icon: "⭐" },
-];
+export const COLLECTION_TYPES = CATEGORIES.map(({ id, label, icon }) => ({ id, label, icon }));
+
+// Ids da primeira versão do perfil -> categorias atuais.
+const LEGACY_TYPES = { comics: "hq", novels: "livro", figures: "figure", cards: "tcg", games: "jogo", music: "cd", movies: "dvd" };
 
 /** Vitrines disponíveis. `max`: quantas coleções cabem; `unique`: só uma de cada. */
 export const SHOWCASE_TYPES = {
-  favorites: { label: "Coleções favoritas", hint: "De 1 a 5 coleções em destaque.", max: 5, unique: true, picks: true },
-  shelf: { label: "Estante avulsa", hint: "Uma estante com o nome que você quiser (ex.: Edições de luxo).", max: 12, unique: false, picks: true },
+  favorites: { label: "Coleções favoritas", hint: "De 1 a 5 itens ou coleções em destaque, de qualquer categoria.", max: 5, unique: true, picks: true },
+  custom: { label: "Coleção customizada", hint: `Com o nome que você quiser (ex.: Discos raros). De ${CUSTOM_MIN} a ${CUSTOM_MAX} itens; com menos, ela não aparece no perfil.`, max: CUSTOM_MAX, unique: false, picks: true },
+  wanted: { label: "Procurando", hint: "O que você está procurando; renomeie como quiser (ex.: Em busca). Aceita itens de várias categorias.", max: 12, unique: true, picks: true },
   completed: { label: "Coleções completas", hint: "Mostra sozinho as coleções com todos os volumes.", max: 12, unique: true, picks: false },
   stats: { label: "Estatísticas", hint: "Números da sua coleção; você escolhe quais mostrar.", unique: true, picks: false },
 };
@@ -71,13 +67,14 @@ export const defaultSettings = () => ({
 export function normalizeSettings(raw = {}) {
   const typeIds = new Set(COLLECTION_TYPES.map((t) => t.id));
   const seen = new Set();
-  let shelves = 0;
+  let customs = 0;
   const showcases = [];
-  for (const s of Array.isArray(raw.showcases) ? raw.showcases : []) {
+  for (const item of Array.isArray(raw.showcases) ? raw.showcases : []) {
+    const s = item?.type === "shelf" ? { ...item, type: "custom" } : item; // "estante avulsa" virou "coleção customizada"
     const def = SHOWCASE_TYPES[s?.type];
     if (!def || showcases.length >= MAX_SHOWCASES) continue;
     if (def.unique && seen.has(s.type)) continue;
-    if (s.type === "shelf" && ++shelves > MAX_SHELVES) continue;
+    if (s.type === "custom" && ++customs > MAX_CUSTOM) continue;
     seen.add(s.type);
     showcases.push({
       id: text(s.id, 40) || newShowcase(s.type).id,
@@ -94,7 +91,7 @@ export function normalizeSettings(raw = {}) {
     avatarUrl: cleanUrl(raw.avatarUrl),
     bannerUrl: cleanUrl(raw.bannerUrl),
     bio: text(raw.bio, MAX_BIO),
-    types: [...new Set((raw.types ?? []).filter((t) => typeIds.has(t)))],
+    types: [...new Set((raw.types ?? []).map((t) => LEGACY_TYPES[t] ?? t).filter((t) => typeIds.has(t)))],
     showcases,
   };
 }
@@ -105,6 +102,7 @@ const card = (c) => ({
   id: c.id,
   title: text(c.title, 120),
   coverUrl: cleanUrl(c.coverUrl),
+  category: categoryOf(c),
   type: c.type === "single" ? "single" : "collection",
   owned: owned(c),
   total: (c.volumes ?? []).length,
@@ -125,19 +123,20 @@ export function libraryStats(library, enabled) {
 
 /** Uma vitrine pronta para exibir (cópia dos dados; o visitante não lê a biblioteca). */
 export function buildShowcase(showcase, library) {
+  const mangas = library.filter((c) => categoryOf(c) === "manga"); // estatísticas e "completas" seguem só com mangás
   const byId = new Map(library.map((c) => [c.id, c]));
   const base = { id: showcase.id, type: showcase.type, title: showcase.title };
-  if (showcase.type === "stats") return { ...base, stats: libraryStats(library, showcase.stats) };
+  if (showcase.type === "stats") return { ...base, stats: libraryStats(mangas, showcase.stats) };
   if (showcase.type === "completed") {
-    return { ...base, items: library.filter(isComplete).sort((a, b) => a.title.localeCompare(b.title, "pt-BR")).slice(0, SHOWCASE_TYPES.completed.max).map(card) };
+    return { ...base, items: mangas.filter(isComplete).sort((a, b) => a.title.localeCompare(b.title, "pt-BR")).slice(0, SHOWCASE_TYPES.completed.max).map(card) };
   }
   return { ...base, items: showcase.ids.map((id) => byId.get(id)).filter(Boolean).map(card) };
 }
 
 /** O documento público. Perfil privado: sem nada além de nome, foto e banner. */
 export function buildPublicProfile(settings, allItems, uid) {
-  // Por enquanto o perfil público mostra só os mangás (as outras categorias são só da estante do dono).
-  const library = allItems.filter((c) => (c.category ?? "manga") === "manga");
+  // As coleções NÃO aparecem no perfil por padrão: só o que o usuário escolheu nas vitrines e as insígnias (`types`).
+  const library = allItems;
   const s = normalizeSettings(settings);
   const base = { uid, username: s.username, visibility: s.visibility, avatarUrl: s.avatarUrl, bannerUrl: s.bannerUrl };
   if (s.visibility !== "public") return base;
@@ -145,6 +144,10 @@ export function buildPublicProfile(settings, allItems, uid) {
     ...base,
     bio: s.bio,
     types: s.types,
-    showcases: s.showcases.filter((x) => x.enabled).map((x) => buildShowcase(x, library)),
+    showcases: s.showcases
+      .filter((x) => x.enabled)
+      .map((x) => buildShowcase(x, library))
+      // Vitrine customizável precisa de 3 a 5 itens; favoritos e "procurando" precisam de pelo menos 1.
+      .filter((x) => !x.items || x.items.length >= (x.type === "custom" ? CUSTOM_MIN : 1)),
   };
 }
