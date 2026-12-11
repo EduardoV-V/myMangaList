@@ -1,1 +1,0 @@
-const e="/myMangaList/catalog/manga";let a=null;async function o(n){const t=await fetch(n);if(!t.ok)throw new Error(`Falha ao carregar ${n} (${t.status})`);return t.json()}function s(){return a??=o(`${e}/index.json`).catch(n=>{throw a=null,n}),a}const r=n=>o(`${e}/series/${encodeURIComponent(n)}.json`);export{r as a,s as f};
