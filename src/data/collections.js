@@ -13,6 +13,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { db } from "../firebase";
+import { DEFAULT_CATEGORY, categoryOf } from "../lib/categories";
 import { slugify, toNumber } from "../lib/prices";
 
 const SYNC_INTERVAL_MS = 15 * 60 * 1000;
@@ -27,7 +28,7 @@ export function normalizeCollection(id, data) {
   if (data.type === "single" && volumes.length === 0) {
     volumes = [{ id: 1, title: data.title, coverUrl: data.coverUrl, owned: false, pricePaid: null }];
   }
-  return { ...data, id, coverPrice: toNumber(data.coverPrice), volumes };
+  return { ...data, id, category: categoryOf(data), coverPrice: toNumber(data.coverPrice), volumes };
 }
 
 const syncKey = (uid) => `mml:lastSync:${uid}`;
@@ -78,8 +79,10 @@ export async function fetchCollection(uid, id) {
 
 /** Cria a coleção sem sobrescrever outra de mesmo nome (acrescenta -2, -3...). */
 export async function createCollection(uid, data) {
-  const base = slugify(data.title);
-  if (!base) throw new Error("O nome precisa ter ao menos uma letra ou número.");
+  const slug = slugify(data.title);
+  if (!slug) throw new Error("O nome precisa ter ao menos uma letra ou número.");
+  // Só os mangás usam o id puro (é o id do catálogo); as outras categorias levam o prefixo para não colidir.
+  const base = (data.category ?? DEFAULT_CATEGORY) === DEFAULT_CATEGORY ? slug : `${data.category}-${slug}`;
   let id = base;
   for (let n = 2; (await getDoc(itemRef(uid, id))).exists(); n++) id = `${base}-${n}`;
   await setDoc(itemRef(uid, id), data);

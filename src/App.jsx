@@ -10,6 +10,7 @@ import Login from "./pages/Login";
 import Privacy from "./pages/Privacy";
 import Profile from "./pages/Profile";
 import ProfileEdit from "./pages/ProfileEdit";
+import Shelf from "./pages/Shelf";
 
 const Admin = lazy(() => import("./pages/Admin"));
 const Catalog = lazy(() => import("./pages/Catalog"));
@@ -26,6 +27,7 @@ export default function App() {
             <Route path="/perfil" element={<RequireAuth><ProfileEdit /></RequireAuth>} />
             <Route path="/conta" element={<RequireAuth><Account /></RequireAuth>} />
             <Route path="/" element={<RequireAuth><Home /></RequireAuth>} />
+            <Route path="/c/:category" element={<RequireAuth><Shelf /></RequireAuth>} />
             <Route path="/add-collection" element={<RequireAuth><CollectionForm /></RequireAuth>} />
             <Route path="/edit-collection/:id" element={<RequireAuth><CollectionForm /></RequireAuth>} />
             <Route path="/admin" element={<RequireAuth admin><Admin /></RequireAuth>} />

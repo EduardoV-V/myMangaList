@@ -68,7 +68,7 @@ export default function ProfileEdit() {
           setForm(settings);
           setPrevious(settings.username);
         }
-        setLibrary(lib);
+        setLibrary(lib.filter((c) => c.category === "manga")); // vitrines só com mangás por enquanto
         setStatus("ready");
       })
       .catch((error) => {

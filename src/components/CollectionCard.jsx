@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { categoryOf, getCategory } from "../lib/categories";
 import { progressLabel } from "../lib/prices";
 import CoverImage from "./CoverImage";
 
@@ -14,9 +15,10 @@ function CardContent({ collection }) {
         src={collection.coverUrl}
         alt={collection.title}
         className="rounded-lg mx-auto object-cover shadow-md"
-        style={{ width: "150px", height: "225px" }}
+        style={{ width: "150px", height: getCategory(categoryOf(collection)).square ? "150px" : "225px" }}
       />
       <h2 className="text-center font-bold mt-3 text-gray-100">{collection.title}</h2>
+      {collection.detail && getCategory(categoryOf(collection)).detail && <p className="text-center text-xs text-gray-400">{collection.detail}</p>}
       <p className="text-center text-xs text-gray-400 mt-1">{progressLabel(collection)}</p>
     </>
   );

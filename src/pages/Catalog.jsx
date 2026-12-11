@@ -77,7 +77,7 @@ export default function Catalog() {
       <div className="max-w-7xl mx-auto">
         <div className="flex justify-between items-center mb-6">
           <h1 className="text-3xl font-bold text-blue-400">Catálogo</h1>
-          <Link to="/" className="text-gray-400 hover:text-gray-100 px-4 py-2">Home</Link>
+          <Link to="/c/manga" className="text-gray-400 hover:text-gray-100 px-4 py-2">Mangás</Link>
         </div>
 
         <input

@@ -21,9 +21,10 @@ const iso = (ts) => (ts?.toDate ? ts.toDate().toISOString() : null);
 
 /** Tudo o que o serviço guarda sobre o usuário, em um objeto pronto para virar JSON. */
 export async function exportMyData(user) {
-  const [profile, library, feedback, publicProfile] = await Promise.all([
+  const [profile, library, groups, feedback, publicProfile] = await Promise.all([
     getDoc(doc(db, "users", user.uid)),
     getDocs(collection(db, "users", user.uid, "library")),
+    getDocs(collection(db, "users", user.uid, "groups")),
     getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
     fetchMyProfile(user.uid),
   ]);
@@ -34,6 +35,7 @@ export async function exportMyData(user) {
     profile: profileData && { ...profileData, createdAt: iso(profileData.createdAt) },
     publicProfile,
     library: Object.fromEntries(library.docs.map((d) => [d.id, d.data()])),
+    groups: Object.fromEntries(groups.docs.map((d) => { const { createdAt, ...rest } = d.data(); return [d.id, { ...rest, createdAt: iso(createdAt) }]; })),
     feedback: feedback.docs.map((d) => {
       const { createdAt, ...rest } = d.data();
       return { id: d.id, ...rest, createdAt: iso(createdAt) };
@@ -55,11 +57,12 @@ async function deleteAll(refs) {
  */
 export async function deleteMyAccount(user, password) {
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
-  const [library, feedback] = await Promise.all([
+  const [library, groups, feedback] = await Promise.all([
     getDocs(collection(db, "users", user.uid, "library")),
+    getDocs(collection(db, "users", user.uid, "groups")),
     getDocs(query(collection(db, "feedback"), where("uid", "==", user.uid))),
   ]);
-  await deleteAll([...library.docs, ...feedback.docs].map((d) => d.ref));
+  await deleteAll([...library.docs, ...groups.docs, ...feedback.docs].map((d) => d.ref));
   await deleteMyProfile(user.uid);
   await deleteDoc(doc(db, "users", user.uid));
   await deleteUser(user);

@@ -1,3 +1,4 @@
+import { isItemCategory } from "./categories.js";
 // Funções puras de preço e de texto. Valores em reais (número); a conversão
 // para centavos entra junto com o novo modelo de dados.
 
@@ -55,7 +56,10 @@ export const slugify = (name) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
 
-export const progressLabel = (collection) =>
-  collection.type === "single"
+export const progressLabel = (collection) => {
+  // Itens avulsos (CD, jogo...): nunca "volume único".
+  if (isItemCategory(collection)) return collection.volumes.some((v) => v.owned) ? "Na coleção" : "Ainda não tenho";
+  return collection.type === "single"
     ? "Volume Único"
     : `${collection.volumes.filter((v) => v.owned).length}/${collection.volumes.length} volumes`;
+};

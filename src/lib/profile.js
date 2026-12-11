@@ -135,7 +135,9 @@ export function buildShowcase(showcase, library) {
 }
 
 /** O documento público. Perfil privado: sem nada além de nome, foto e banner. */
-export function buildPublicProfile(settings, library, uid) {
+export function buildPublicProfile(settings, allItems, uid) {
+  // Por enquanto o perfil público mostra só os mangás (as outras categorias são só da estante do dono).
+  const library = allItems.filter((c) => (c.category ?? "manga") === "manga");
   const s = normalizeSettings(settings);
   const base = { uid, username: s.username, visibility: s.visibility, avatarUrl: s.avatarUrl, bannerUrl: s.bannerUrl };
   if (s.visibility !== "public") return base;
