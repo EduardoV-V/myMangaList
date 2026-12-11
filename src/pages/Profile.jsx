@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import CoverImage from "../components/CoverImage";
 import ProfileImage from "../components/ProfileImages";
+import ReportModal from "../components/ReportModal";
 import { fetchPublicProfile } from "../data/profiles";
 import { COLLECTION_TYPES, STAT_KEYS } from "../lib/profile";
 import { isItemCategory } from "../lib/categories";
@@ -55,6 +56,7 @@ export default function Profile() {
   const { user } = useAuth();
   const [profile, setProfile] = useState(undefined); // undefined: carregando; null: não existe
   const [failed, setFailed] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,6 +120,7 @@ export default function Profile() {
               </div>
               <div className="ml-auto pb-2 text-sm flex gap-4">
                 {mine && <Link to="/perfil" className="underline text-gray-300">Editar perfil</Link>}
+                {user && !mine && <button onClick={() => setReporting(true)} className="underline text-gray-500 hover:text-red-400">Denunciar</button>}
                 <Link to="/" className="underline text-gray-400">{user ? "Minha coleção" : "MyMangaList"}</Link>
               </div>
             </div>
@@ -136,6 +139,7 @@ export default function Profile() {
           </div>
         </>
       )}
+      {reporting && profile && <ReportModal reporterUid={user.uid} profile={profile} onClose={() => setReporting(false)} />}
     </div>
   );
 }

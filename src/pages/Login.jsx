@@ -16,7 +16,7 @@ const errorMessage = (code) =>
   })[code] ?? "Não foi possível entrar. Tente novamente.";
 
 export default function Login() {
-  const { user, loading } = useAuth();
+  const { user, loading, blocked } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState(null); // { type: "error" | "info", text }
@@ -71,6 +71,11 @@ export default function Login() {
             onChange={(e) => setPassword(e.target.value)} className={INPUT} />
         </div>
 
+        {blocked && !message && (
+          <p className="text-sm text-red-400" role="alert">
+            {blocked === "banned" ? "Esta conta foi suspensa. Para contestar, fale com o contato indicado na política de privacidade." : "Esta conta não tem acesso. O cadastro só é possível com um convite."}
+          </p>
+        )}
         {message && (
           <p className={`text-sm ${message.type === "error" ? "text-red-400" : "text-green-400"}`} role="alert">
             {message.text}

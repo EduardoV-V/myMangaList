@@ -1,12 +1,18 @@
 import { useMemo, useState } from "react";
-import { createGroup, deleteGroup, updateGroup } from "../data/groups";
+import { deleteGroup, saveGroup } from "../data/groups";
 import { MAX_GROUP_TITLE } from "../lib/categories";
 import { normalizeText } from "../lib/text";
 
 const INPUT = "w-full px-3 py-2 bg-gray-700 border border-gray-600 rounded-md text-gray-100 text-sm";
 
 /** Criar e editar um grupo: nome e quais itens da categoria fazem parte. */
-function GroupModal({ uid, category, group, items, onClose, onSaved }) {
+function GroupModal({ uid, category, group, groups, items, onClose, onSaved }) {
+  // Em que outro grupo cada item já está (um item só pode estar em um grupo).
+  const elsewhere = useMemo(() => {
+    const map = new Map();
+    for (const g of groups) if (g.id !== group?.id) for (const id of g.itemIds) if (!map.has(id)) map.set(id, g.title);
+    return map;
+  }, [groups, group]);
   const [title, setTitle] = useState(group?.title ?? "");
   const [selected, setSelected] = useState(new Set(group?.itemIds ?? []));
   const [filter, setFilter] = useState("");
@@ -44,13 +50,14 @@ function GroupModal({ uid, category, group, items, onClose, onSaved }) {
         <h2 className="text-xl font-bold mb-4">{group ? "Editar grupo" : "Novo grupo"}</h2>
         <input className={INPUT} value={title} maxLength={MAX_GROUP_TITLE} onChange={(e) => setTitle(e.target.value)} placeholder="Nome do grupo (ex.: Exclusivos Sony)" aria-label="Nome do grupo" />
         <input className={`${INPUT} mt-3`} value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Buscar item" aria-label="Buscar item" />
-        <p className="text-xs text-gray-400 mt-3 mb-1">{selected.size} item(ns) no grupo. Um item pode estar em vários grupos.</p>
+        <p className="text-xs text-gray-400 mt-3 mb-1">{selected.size} item(ns) no grupo. Cada item fica em um único grupo: se escolher um que já está em outro, ele é movido para este.</p>
         <ul className="overflow-y-auto grow space-y-1 border border-gray-700 rounded-md p-2">
           {visible.map((c) => (
             <li key={c.id}>
               <label className="flex items-center gap-2 text-sm cursor-pointer hover:bg-gray-700 rounded px-1 py-1">
                 <input type="checkbox" checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
                 {c.title}
+                {elsewhere.has(c.id) && <span className="text-xs text-yellow-400">· está em «{elsewhere.get(c.id)}»{selected.has(c.id) ? " (será movido)" : ""}</span>}
               </label>
             </li>
           ))}
@@ -60,7 +67,7 @@ function GroupModal({ uid, category, group, items, onClose, onSaved }) {
         <div className="flex gap-3 mt-4">
           <button
             disabled={busy || !title.trim()}
-            onClick={() => run(() => (group ? updateGroup(uid, group.id, { title, itemIds: [...selected] }) : createGroup(uid, category, title, [...selected])))}
+            onClick={() => run(() => saveGroup(uid, { category, group, title, itemIds: [...selected] }, groups))}
             className="px-4 py-2 rounded-md bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-40"
           >
             Salvar
@@ -109,6 +116,7 @@ export default function GroupBar({ uid, category, groups, items, active, onSelec
           uid={uid}
           category={category}
           group={modal === "new" ? null : modal}
+          groups={groups}
           items={items}
           onClose={() => setModal(null)}
           onSaved={() => {

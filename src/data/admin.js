@@ -17,11 +17,17 @@ import { db } from "../firebase";
 
 export const MAX_FEEDBACK_LENGTH = 1000;
 
-/** Cria o perfil do usuário no primeiro acesso (e-mail e data), se ainda não existir. */
-export async function ensureProfile(user) {
+/**
+ * Situação da conta: { exists, status }. Contas criadas pelo cadastro por convite já têm o documento; só o admin
+ * pode criar o próprio sem convite. Qualquer outra conta sem documento não tem acesso.
+ */
+export async function ensureProfile(user, isAdmin = false) {
   const ref = doc(db, "users", user.uid);
-  if ((await getDoc(ref)).exists()) return;
+  const snap = await getDoc(ref);
+  if (snap.exists()) return { exists: true, status: snap.data().status ?? "active" };
+  if (!isAdmin) return { exists: false, status: null };
   await setDoc(ref, { email: user.email, createdAt: serverTimestamp(), status: "active" });
+  return { exists: true, status: "active" };
 }
 
 export async function sendFeedback(user, message) {

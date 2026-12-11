@@ -24,6 +24,8 @@ export default function Privacy() {
           <li><strong>Perfil:</strong> e-mail, data de criação da conta e situação da conta.</li>
           <li><strong>Perfil compartilhável (opcional):</strong> nome de usuário, foto, banner, bio e as vitrines que você ativar. Se o perfil for <em>privado</em>, só nome de usuário, foto e banner ficam visíveis para quem tiver o link. Se for <em>público</em>, qualquer pessoa com o link vê também o que você escolher exibir (como coleções favoritas e estatísticas). Você pode voltar para privado ou apagar o perfil a qualquer momento, e ele não é indexado por buscadores.</li>
           <li><strong>Sugestões ao catálogo (opcional):</strong> nome, capas e volumes de uma coleção que você decidir sugerir; seus volumes marcados e valores pagos não são enviados.</li>
+          <li><strong>Convite:</strong> o cadastro exige um convite; guardamos o código usado e o seu e-mail no registro do convite.</li>
+          <li><strong>Denúncias e suspensão:</strong> se você denunciar um perfil, guardamos o seu usuário, o motivo e a data, visíveis só ao administrador. Se uma conta for suspensa por violar as regras de uso, guardamos o e-mail e o motivo para impedir um novo cadastro; isso permanece mesmo depois de excluir a conta.</li>
           <li><strong>Mensagens de feedback:</strong> o texto que você enviar, junto com seu e-mail e a data.</li>
           <li><strong>Armazenamento no navegador:</strong> cache das suas coleções e da sessão de login, para o site abrir mais rápido. Não usamos anúncios nem rastreadores de terceiros.</li>
         </ul>

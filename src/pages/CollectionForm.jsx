@@ -52,7 +52,7 @@ export default function CollectionForm() {
         if (cancelled) return;
         const mine = all.filter((g) => g.category === categoryId);
         setGroups(mine);
-        if (id) setSelectedGroups(mine.filter((g) => g.itemIds.includes(id)).map((g) => g.id));
+        if (id) setSelectedGroups(mine.filter((g) => g.itemIds.includes(id)).slice(0, 1).map((g) => g.id));
       })
       .catch((error) => console.error("Erro ao carregar grupos:", error));
     return () => {
@@ -292,20 +292,13 @@ export default function CollectionForm() {
 
             {groups.length > 0 && (
               <div>
-                <label className={LABEL}>Grupos</label>
-                <div className="flex flex-wrap gap-4">
+                <label className={LABEL} htmlFor="group">Grupo</label>
+                <select id="group" className={INPUT} value={selectedGroups[0] ?? ""} onChange={(e) => setSelectedGroups(e.target.value ? [e.target.value] : [])}>
+                  <option value="">Nenhum</option>
                   {groups.map((g) => (
-                    <label key={g.id} className="flex items-center text-sm text-gray-200">
-                      <input
-                        type="checkbox"
-                        className="mr-2"
-                        checked={selectedGroups.includes(g.id)}
-                        onChange={(e) => setSelectedGroups((prev) => (e.target.checked ? [...prev, g.id] : prev.filter((x) => x !== g.id)))}
-                      />
-                      {g.title}
-                    </label>
+                    <option key={g.id} value={g.id}>{g.title}</option>
                   ))}
-                </div>
+                </select>
               </div>
             )}
 

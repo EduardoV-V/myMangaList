@@ -3,18 +3,25 @@ import { onAuthStateChanged, signOut } from "firebase/auth";
 import { doc, getDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { ensureProfile } from "../data/admin";
+import { signupState } from "./signupState";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   // user: undefined = ainda verificando, null = sem login
-  const [state, setState] = useState({ user: undefined, isAdmin: false });
+  // blocked: "banned" | "no-invite" quando o login foi recusado (a Login mostra o motivo).
+  const [state, setState] = useState({ user: undefined, isAdmin: false, blocked: null });
 
   useEffect(
     () =>
       onAuthStateChanged(auth, async (user) => {
         if (!user) {
-          setState({ user: null, isAdmin: false });
+          setState((s) => ({ user: null, isAdmin: false, blocked: s.blocked }));
+          return;
+        }
+        if (signupState.active) {
+          // Cadastro em andamento: o documento users/{uid} é criado logo em seguida.
+          setState({ user, isAdmin: false, blocked: null });
           return;
         }
         let isAdmin = false;
@@ -24,12 +31,20 @@ export function AuthProvider({ children }) {
         } catch (error) {
           console.error("Erro ao verificar administrador:", error);
         }
+        let blocked = null;
         try {
-          await ensureProfile(user);
+          const profile = await ensureProfile(user, isAdmin);
+          if (profile.status === "banned") blocked = "banned";
+          else if (!profile.exists) blocked = "no-invite";
         } catch (error) {
-          console.error("Erro ao criar perfil:", error);
+          console.error("Erro ao verificar a conta:", error);
         }
-        setState({ user, isAdmin });
+        if (blocked) {
+          await signOut(auth);
+          setState({ user: null, isAdmin: false, blocked });
+          return;
+        }
+        setState({ user, isAdmin, blocked: null });
       }),
     []
   );

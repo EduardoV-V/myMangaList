@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import CatalogEditor from "../components/CatalogEditor";
+import InvitesPanel from "../components/InvitesPanel";
+import ReportsPanel from "../components/ReportsPanel";
 import SuggestionsPanel from "../components/SuggestionsPanel";
+import { useAuth } from "../auth/AuthContext";
+import { banUser, fetchReports, unbanUser } from "../data/moderation";
 import { deleteFeedback, fetchFeedback, fetchUsers, setFeedbackRead } from "../data/admin";
 
 const formatDate = (ts) => (ts?.toDate ? ts.toDate().toLocaleString("pt-BR") : "—");
 
 export default function Admin() {
+  const { user: admin } = useAuth();
+  const [reportCount, setReportCount] = useState(null);
   const [tab, setTab] = useState("feedback");
   const [users, setUsers] = useState([]);
   const [feedback, setFeedback] = useState([]);
@@ -16,7 +22,8 @@ export default function Admin() {
   const load = useCallback(async () => {
     setStatus("loading");
     try {
-      const [u, f] = await Promise.all([fetchUsers(), fetchFeedback()]);
+      const [u, f, r] = await Promise.all([fetchUsers(), fetchFeedback(), fetchReports().catch(() => [])]);
+      setReportCount(r.length);
       setUsers(u);
       setFeedback(f);
       setStatus("ready");
@@ -39,6 +46,29 @@ export default function Admin() {
     if (!window.confirm("Excluir esta mensagem?")) return;
     await deleteFeedback(item.id);
     setFeedback((prev) => prev.filter((f) => f.id !== item.id));
+  };
+
+  const ban = async (u) => {
+    const reason = window.prompt(`Banir ${u.email}? A conta perde o acesso, o e-mail não poderá se cadastrar de novo e o perfil público sai do ar.\nMotivo (opcional):`);
+    if (reason === null) return;
+    try {
+      await banUser(u, reason);
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, status: "banned" } : x)));
+    } catch (error) {
+      console.error("Erro ao banir:", error);
+      alert("Não foi possível banir. Confira as regras do Firestore.");
+    }
+  };
+
+  const unban = async (u) => {
+    if (!window.confirm(`Reativar ${u.email}?`)) return;
+    try {
+      await unbanUser(u);
+      setUsers((prev) => prev.map((x) => (x.id === u.id ? { ...x, status: "active" } : x)));
+    } catch (error) {
+      console.error("Erro ao reativar:", error);
+      alert("Não foi possível reativar.");
+    }
   };
 
   const unread = feedback.filter((f) => !f.read).length;
@@ -66,6 +96,9 @@ export default function Admin() {
           <button className={tabClass("catalog")} onClick={() => setTab("catalog")}>
             Catálogo
           </button>
+          <button className={tabClass("reports")} onClick={() => setTab("reports")}>
+            Denúncias{reportCount > 0 ? ` (${reportCount})` : ""}
+          </button>
           <button className={tabClass("users")} onClick={() => setTab("users")}>
             Usuários ({users.length})
           </button>
@@ -76,6 +109,7 @@ export default function Admin() {
 
         {tab === "suggestions" && <SuggestionsPanel onCount={setPendingSuggestions} />}
         {tab === "catalog" && <CatalogEditor />}
+        {status === "ready" && tab === "reports" && <ReportsPanel users={users} onCount={setReportCount} onChanged={load} />}
 
         {status === "ready" && tab === "feedback" && (
           feedback.length === 0 ? (
@@ -100,22 +134,29 @@ export default function Admin() {
 
         {status === "ready" && tab === "users" && (
           <div className="overflow-x-auto">
+            <InvitesPanel adminUid={admin.uid} />
+            <h2 className="text-lg font-bold mb-3">Usuários</h2>
             <table className="w-full text-left text-sm">
               <thead className="text-gray-400">
-                <tr><th className="py-2 pr-4">E-mail</th><th className="py-2 pr-4">Criado em</th><th className="py-2">Status</th></tr>
+                <tr><th className="py-2 pr-4">E-mail</th><th className="py-2 pr-4">Criado em</th><th className="py-2 pr-4">Status</th><th className="py-2"></th></tr>
               </thead>
               <tbody>
                 {users.map((u) => (
                   <tr key={u.id} className="border-t border-gray-800">
                     <td className="py-2 pr-4">{u.email}</td>
                     <td className="py-2 pr-4">{formatDate(u.createdAt)}</td>
-                    <td className="py-2">{u.status}</td>
+                    <td className="py-2 pr-4">{u.status === "banned" ? <span className="text-red-400">banido{u.banReason ? ` (${u.banReason})` : ""}</span> : u.status}</td>
+                    <td className="py-2">
+                      {u.id !== admin.uid && (u.status === "banned"
+                        ? <button onClick={() => unban(u)} className="underline text-gray-300">Reativar</button>
+                        : <button onClick={() => ban(u)} className="underline text-red-400">Banir</button>)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <p className="text-xs text-gray-500 mt-4">
-              Só aparecem quem já entrou depois desta versão. Criar e excluir contas continua pelo console do Firebase.
+              Contas novas só nascem por convite. Banir bloqueia a conta e o e-mail; excluir a conta de login de vez continua pelo console do Firebase.
             </p>
           </div>
         )}

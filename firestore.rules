@@ -8,22 +8,78 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
+    // Conta ativa (não banida). Cada chamada custa uma leitura do documento users/{uid}; por isso só as
+    // gravações exigem isto, e excluir os próprios dados (LGPD) continua permitido a quem foi banido.
+    function active() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active';
+    }
+
+    // Convites: o link carrega o código (20 caracteres aleatórios, id do documento). Quem tem o código consulta
+    // o convite; só o admin lista, cria e apaga. O convite só vira "used" junto com a criação de users/{uid}.
+    match /invites/{code} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && request.resource.data.keys().hasOnly(['createdBy', 'label', 'createdAt', 'expiresAt', 'status'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.label is string && request.resource.data.label.size() <= 60
+        && code.size() >= 16 && code.size() <= 40;
+      allow update: if isAdmin()
+        || (request.auth != null
+          && resource.data.status == 'open'
+          && resource.data.expiresAt > request.time
+          && request.resource.data.status == 'used'
+          && request.resource.data.usedBy == request.auth.uid
+          && request.resource.data.usedEmail == request.auth.token.email
+          && request.resource.data.usedAt == request.time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'usedBy', 'usedEmail', 'usedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // E-mails banidos (id = e-mail em minúsculas): impedem criar nova conta com o mesmo e-mail, mesmo com convite.
+    match /bannedEmails/{email} {
+      allow read, write: if isAdmin();
+    }
+
+    // Denúncias de perfil: um documento por denunciante e perfil (id = uid__uid-do-perfil). Só o admin lê e decide.
+    match /reports/{id} {
+      allow create: if active()
+        && request.resource.data.keys().hasOnly(['reporterUid', 'targetUid', 'username', 'reason', 'note', 'createdAt'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.targetUid is string && request.resource.data.targetUid != request.auth.uid
+        && id == request.auth.uid + '__' + request.resource.data.targetUid
+        && request.resource.data.username.matches('^[a-z0-9_]{3,20}$')
+        && request.resource.data.reason in ['spam', 'ofensivo', 'imagem', 'outro']
+        && request.resource.data.note is string && request.resource.data.note.size() <= 500
+        && request.resource.data.createdAt == request.time;
+      allow read, update, delete: if isAdmin();
+    }
+
     // Perfil: criado pelo próprio usuário no primeiro acesso; só o admin altera ou lista.
     match /users/{uid} {
       allow get: if request.auth != null && (request.auth.uid == uid || isAdmin());
       allow list: if isAdmin();
       allow create: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'status'])
+        && request.resource.data.keys().hasOnly(['email', 'createdAt', 'status', 'inviteCode'])
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.createdAt == request.time
-        && request.resource.data.status == 'active';
+        && request.resource.data.status == 'active'
+        && !exists(/databases/$(database)/documents/bannedEmails/$(request.auth.token.email.lower()))
+        // Conta nova exige um convite aberto que é marcado como usado na MESMA gravação; admin cria a própria sem convite.
+        && (isAdmin()
+          || ('inviteCode' in request.resource.data
+            && get(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.status == 'open'
+            && getAfter(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.status == 'used'
+            && getAfter(/databases/$(database)/documents/invites/$(request.resource.data.inviteCode)).data.usedBy == request.auth.uid));
       allow update: if isAdmin();
       allow delete: if request.auth != null && (request.auth.uid == uid || isAdmin());
     }
 
     // Feedback: o usuário envia e pode ler e excluir os próprios; o admin lê, marca e exclui todos.
     match /feedback/{id} {
-      allow create: if request.auth != null
+      allow create: if active()
         && request.resource.data.keys().hasOnly(['uid', 'email', 'message', 'createdAt', 'read'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.message is string
@@ -61,21 +117,22 @@ service cloud.firestore {
           && d.volumes is list && d.volumes.size() <= 300
           && d.note is string && d.note.size() <= 500;
       }
-      allow create: if request.auth != null && valid();
+      allow create: if active() && valid();
       allow update: if request.auth != null
-        && (isAdmin() || (resource.data.uid == request.auth.uid && resource.data.status != 'approved' && valid()));
+        && (isAdmin() || (active() && resource.data.uid == request.auth.uid && resource.data.status != 'approved' && valid()));
       allow read, delete: if request.auth != null && (isAdmin() || resource.data.uid == request.auth.uid);
     }
 
     // Biblioteca de cada usuário: só o próprio dono lê e grava.
     match /users/{uid}/library/{itemId} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if active() && request.auth.uid == uid;
     }
 
     // Grupos do usuário (reúnem itens de uma categoria): só o próprio dono lê e grava.
     match /users/{uid}/groups/{groupId} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow create, update: if active() && request.auth.uid == uid
         && request.resource.data.title is string && request.resource.data.title.size() > 0 && request.resource.data.title.size() <= 60
         && request.resource.data.category is string && request.resource.data.category.size() <= 20
         && request.resource.data.itemIds is list && request.resource.data.itemIds.size() <= 500;
@@ -86,7 +143,7 @@ service cloud.firestore {
     // Perfil privado só pode ter nome, foto e banner. Um usuário tem um único nome (o de userProfiles).
     match /userProfiles/{uid} {
       allow read, delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
+      allow create, update: if active() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['username', 'visibility', 'avatarUrl', 'bannerUrl', 'bio', 'types', 'showcases', 'updatedAt'])
         && request.resource.data.username is string
         && request.resource.data.username.matches('^[a-z0-9_]{3,20}$')
@@ -116,8 +173,8 @@ service cloud.firestore {
       }
       allow get: if true;
       allow list: if isAdmin();
-      allow create: if request.auth != null && validProfile();
-      allow update: if request.auth != null && ((resource.data.uid == request.auth.uid && validProfile()) || isAdmin());
+      allow create: if active() && validProfile();
+      allow update: if request.auth != null && ((resource.data.uid == request.auth.uid && active() && validProfile()) || isAdmin());
       allow delete: if request.auth != null && (resource.data.uid == request.auth.uid || isAdmin());
     }
 

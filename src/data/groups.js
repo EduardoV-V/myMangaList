@@ -1,6 +1,6 @@
 // Grupos do usuário ("Exclusivos Sony"): reúnem itens de UMA categoria, só para ele.
-// Caminho: users/{uid}/groups/{id}. Um item pode estar em vários grupos. As regras só deixam o dono acessar.
-import { addDoc, arrayRemove, arrayUnion, collection, deleteDoc, doc, getDocs, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+// Caminho: users/{uid}/groups/{id}. Um item está em no máximo UM grupo da categoria. As regras só deixam o dono acessar.
+import { arrayRemove, arrayUnion, collection, deleteDoc, doc, getDocs, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import { db } from "../firebase";
 import { MAX_GROUP_ITEMS, MAX_GROUP_TITLE } from "../lib/categories";
 
@@ -20,28 +20,34 @@ const cleanTitle = (title) => {
   return t;
 };
 
-export async function createGroup(uid, category, title, itemIds = []) {
-  const ref = await addDoc(groupsRef(uid), {
-    title: cleanTitle(title),
-    category,
-    itemIds: [...new Set(itemIds)].slice(0, MAX_GROUP_ITEMS),
-    createdAt: serverTimestamp(),
-  });
+/**
+ * Cria (group = null) ou edita um grupo. Itens escolhidos que estavam em outro grupo da categoria
+ * são MOVIDOS para este: a mesma gravação tira o id dos outros grupos.
+ */
+export async function saveGroup(uid, { category, group, title, itemIds }, allGroups) {
+  const ids = [...new Set(itemIds)].slice(0, MAX_GROUP_ITEMS);
+  const batch = writeBatch(db);
+  const ref = group ? groupRef(uid, group.id) : doc(groupsRef(uid));
+  if (group) batch.update(ref, { title: cleanTitle(title), itemIds: ids });
+  else batch.set(ref, { title: cleanTitle(title), category, itemIds: ids, createdAt: serverTimestamp() });
+  for (const other of allGroups) {
+    if (other.id === ref.id) continue;
+    const clash = other.itemIds.filter((id) => ids.includes(id));
+    if (clash.length) batch.update(groupRef(uid, other.id), { itemIds: arrayRemove(...clash) });
+  }
+  await batch.commit();
   return ref.id;
 }
 
-export const updateGroup = (uid, id, { title, itemIds }) =>
-  updateDoc(groupRef(uid, id), { title: cleanTitle(title), itemIds: [...new Set(itemIds)].slice(0, MAX_GROUP_ITEMS) });
-
 export const deleteGroup = (uid, id) => deleteDoc(groupRef(uid, id));
 
-/** Marca o item exatamente nos grupos de `selected` (ids), entre os `groups` da categoria. */
+/** Põe o item só no grupo de `selected` (no máximo um id), tirando-o dos demais grupos da categoria. */
 export async function setItemGroups(uid, itemId, groups, selected) {
   const batch = writeBatch(db);
   let changes = 0;
   for (const g of groups) {
     const has = g.itemIds.includes(itemId);
-    const want = selected.includes(g.id);
+    const want = selected[0] === g.id;
     if (has === want) continue;
     batch.update(groupRef(uid, g.id), { itemIds: want ? arrayUnion(itemId) : arrayRemove(itemId) });
     changes++;
