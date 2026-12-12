@@ -5,7 +5,7 @@
 //   profiles/{username}     o que qualquer pessoa com o link vê, montado a partir das configurações e da biblioteca
 // Perfil privado publica só nome de usuário, foto e banner.
 
-import { CATEGORIES, categoryOf } from "./categories.js";
+import { CATEGORIES, categoryOf, isGeneral } from "./categories.js";
 import { collectionTotal } from "./prices.js";
 
 export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
@@ -136,7 +136,7 @@ export function buildShowcase(showcase, library) {
 /** O documento público. Perfil privado: sem nada além de nome, foto e banner. */
 export function buildPublicProfile(settings, allItems, uid) {
   // As coleções NÃO aparecem no perfil por padrão: só o que o usuário escolheu nas vitrines e as insígnias (`types`).
-  const library = allItems;
+  const library = allItems.filter((c) => !isGeneral(c)); // coleções gerais são só do dono
   const s = normalizeSettings(settings);
   const base = { uid, username: s.username, visibility: s.visibility, avatarUrl: s.avatarUrl, bannerUrl: s.bannerUrl };
   if (s.visibility !== "public") return base;

@@ -10,7 +10,9 @@ import {
 } from "../data/collections";
 import { fetchGroups, removeItemFromGroups, setItemGroups } from "../data/groups";
 import { sendSuggestion } from "../data/suggestions";
-import { DEFAULT_CATEGORY, getCategory, isCategoryId, isItemCategory } from "../lib/categories";
+import { Navigate } from "react-router-dom";
+import { useGeneral } from "../data/useGeneral";
+import { DEFAULT_CATEGORY, getCategory, isCategoryId, isGeneralId, isItemCategory } from "../lib/categories";
 import { formatNumberForInput, parsePrice, slugify } from "../lib/prices";
 import { suggestionTarget } from "../lib/suggestion";
 
@@ -19,7 +21,17 @@ const LABEL = "block text-sm font-medium text-gray-300 mb-2";
 
 const newVolume = (id) => ({ id, title: "", coverUrl: "", owned: false, pricePaid: "" });
 
+/** Espera as coleções gerais carregarem (o nome da categoria vem delas) e recusa uma coleção geral inexistente. */
 export default function CollectionForm() {
+  const [params] = useSearchParams();
+  const { generals, loaded } = useGeneral();
+  const cat = params.get("cat");
+  if (!loaded) return null;
+  if (isGeneralId(cat) && !generals.some((g) => g.id === cat)) return <Navigate to="/" replace />;
+  return <CollectionFormInner />;
+}
+
+function CollectionFormInner() {
   const { id } = useParams();
   const { user } = useAuth();
   const uid = user.uid;

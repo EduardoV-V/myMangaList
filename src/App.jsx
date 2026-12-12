@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import RequireAuth from "./auth/RequireAuth";
 import Footer from "./components/Footer";
+import { GeneralProvider } from "./data/GeneralContext";
 import CollectionForm from "./pages/CollectionForm";
 import Home from "./pages/Home";
 import Account from "./pages/Account";
@@ -20,6 +21,7 @@ const Catalog = lazy(() => import("./pages/Catalog"));
 export default function App() {
   return (
     <AuthProvider>
+      <GeneralProvider>
       <HashRouter>
         <Suspense fallback={null}>
           <Routes>
@@ -41,6 +43,7 @@ export default function App() {
         </Suspense>
         <Footer />
       </HashRouter>
+      </GeneralProvider>
     </AuthProvider>
   );
 }

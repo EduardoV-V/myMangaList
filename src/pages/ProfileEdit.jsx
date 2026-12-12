@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import ProfileImage from "../components/ProfileImages";
 import { fetchCollections } from "../data/collections";
 import { fetchMyProfile, saveMyProfile } from "../data/profiles";
-import { categoryOf, getCategory } from "../lib/categories";
+import { categoryOf, getCategory, isGeneral } from "../lib/categories";
 import { normalizeText } from "../lib/text";
 import {
   COLLECTION_TYPES,
@@ -69,7 +69,7 @@ export default function ProfileEdit() {
           setForm(settings);
           setPrevious(settings.username);
         }
-        setLibrary(lib);
+        setLibrary(lib.filter((c) => !isGeneral(c)));
         setStatus("ready");
       })
       .catch((error) => {

@@ -3,7 +3,7 @@ import { Link, Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { fetchCatalogIndex, fetchCatalogSeries } from "../data/catalog";
 import { addFromCatalog, fetchCollections } from "../data/collections";
-import { getCategory, isCategoryId, isItemCategory } from "../lib/categories";
+import { getCategory, isCatalogCategory, isItemCategory } from "../lib/categories";
 import { normalizeText } from "../lib/text";
 import CoverImage from "../components/CoverImage";
 
@@ -11,7 +11,7 @@ const PAGE_SIZE = 60;
 
 export default function Catalog() {
   const { category: categoryId } = useParams();
-  if (!isCategoryId(categoryId)) return <Navigate to="/" replace />;
+  if (!isCatalogCategory(categoryId)) return <Navigate to="/" replace />;
   return <CatalogView key={categoryId} categoryId={categoryId} />;
 }
 

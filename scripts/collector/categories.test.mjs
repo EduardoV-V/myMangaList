@@ -70,3 +70,20 @@ test("curadoria por categoria: arquivos próprios e catálogo que ainda não exi
   assert.equal(loadCatalog(dir)["jogo-x-1"].title, "X");
   assert.equal(catalogDir("jogo"), "public/catalog/jogo");
 });
+
+test("coleções gerais: ids g1..g5, com volumes, sem catálogo e nome vindo do usuário", async () => {
+  const c = await import("../../src/lib/categories.js");
+  assert.deepEqual(c.GENERAL_IDS, ["g1", "g2", "g3", "g4", "g5"]);
+  assert.equal(c.isCategoryId("g3"), true);
+  assert.equal(c.isCategoryId("g6"), false);
+  assert.equal(c.isCatalogCategory("g3"), false);
+  assert.equal(c.categoryOf({ category: "g2" }), "g2");
+  assert.equal(c.isItemCategory({ category: "g2" }), false); // item pode ter volumes
+  assert.equal(c.getCategory("g1").label, "Coleção"); // antes de carregar
+  c.setGenerals([{ id: "g1", title: "Pôsteres" }]);
+  assert.equal(c.getCategory("g1").label, "Pôsteres");
+  assert.equal(c.getCategory("g1").catalog, false);
+  assert.deepEqual(c.generalCategories().map((g) => g.id), ["g1"]);
+  assert.match(c.newItemId("g1", "Chainsaw Man", "chainsaw-man"), /^g1-chainsaw-man-[0-9a-f]{8}$/);
+  c.setGenerals([]);
+});

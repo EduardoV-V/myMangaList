@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   DndContext,
   KeyboardSensor,
@@ -18,7 +18,8 @@ import { useAuth } from "../auth/AuthContext";
 import { saveOrder, saveVolumes } from "../data/collections";
 import { fetchGroups } from "../data/groups";
 import { useLibrary } from "../data/useLibrary";
-import { categoryOf, isCategoryId, getCategory } from "../lib/categories";
+import { categoryOf, isCategoryId, isGeneralId, getCategory } from "../lib/categories";
+import { useGeneral } from "../data/useGeneral";
 import { normalizeText } from "../lib/text";
 import { collectionTotal, formatPrice } from "../lib/prices";
 import { CollectionCard, SortableCollectionCard } from "../components/CollectionCard";
@@ -33,7 +34,12 @@ const GRID = "grid grid-cols-2 min-[500px]:grid-cols-3 sm:grid-cols-4 md:grid-co
 /** Estante de uma categoria: os itens do usuário, com grupos, ordenação e edição da ordem. */
 export default function Shelf() {
   const { category: categoryId } = useParams();
+  const { generals, loaded } = useGeneral();
   if (!isCategoryId(categoryId)) return <Navigate to="/" replace />;
+  if (isGeneralId(categoryId)) {
+    if (!loaded) return null; // ainda carregando as coleções gerais
+    if (!generals.some((g) => g.id === categoryId)) return <Navigate to="/" replace />;
+  }
   return <ShelfView key={categoryId} categoryId={categoryId} />;
 }
 
@@ -50,6 +56,30 @@ function ShelfView({ categoryId }) {
   const [isEditingOrder, setIsEditingOrder] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [search, setSearch] = useState("");
+  const { rename, remove } = useGeneral();
+  const navigate = useNavigate();
+  const general = isGeneralId(categoryId);
+
+  const renameThis = async () => {
+    const title = window.prompt("Novo nome da coleção:", category.label);
+    if (!title?.trim()) return;
+    try {
+      await rename(categoryId, title);
+    } catch (error) {
+      alert(error.message || "Não foi possível renomear.");
+    }
+  };
+
+  const removeThis = async () => {
+    if (!window.confirm(`Excluir a coleção «${category.label}» com todos os itens e grupos dela? Isso não pode ser desfeito.`)) return;
+    try {
+      await remove(categoryId);
+      navigate("/", { replace: true });
+    } catch (error) {
+      console.error("Erro ao excluir coleção:", error);
+      alert("Não foi possível excluir. Tente novamente.");
+    }
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -132,6 +162,12 @@ function ShelfView({ categoryId }) {
         <div className="max-w-7xl w-full">
           <p className="text-sm mb-2"><Link to="/" className="text-gray-400 hover:text-gray-100">← Início</Link></p>
           <h1 className="text-4xl font-bold text-center mb-2 text-blue-400">{category.icon} {category.label}</h1>
+          {general && (
+            <p className="text-center text-sm mb-2 space-x-4">
+              <button onClick={renameThis} className="underline text-gray-400 hover:text-gray-100">Renomear coleção</button>
+              <button onClick={removeThis} className="underline text-red-400">Excluir coleção</button>
+            </p>
+          )}
           <p className="text-center text-lg text-gray-300 mb-4">Total investido: R$ {formatPrice(totalSpent)}</p>
           <UserLinks user={user} isAdmin={isAdmin} onSync={() => { load(true); loadGroups(); }} onFeedback={() => setShowFeedback(true)} onLogout={logout} />
 

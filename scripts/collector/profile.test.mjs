@@ -77,3 +77,10 @@ test("perfil público: sem vitrines só mostra insígnias; custom com menos de 3
   assert.equal(pub.showcases[0].title, "Em busca");
   assert.deepEqual(pub.showcases[0].items.map((c) => c.category), ["jogo", "vinil"]);
 });
+
+test("perfil público nunca mostra itens de coleções gerais", () => {
+  const items = [{ id: "g1-x-1", title: "Meu pôster", category: "g1", type: "single", coverUrl: "https://i/p.jpg", volumes: [{ id: 1, owned: true }] }, ...lib];
+  const fav = { ...newShowcase("favorites"), id: "f", ids: ["g1-x-1", lib[0].id] };
+  const pub = buildPublicProfile({ username: "edu", visibility: "public", types: [], showcases: [fav] }, items, "u1");
+  assert.deepEqual(pub.showcases[0].items.map((c) => c.id), [lib[0].id]);
+});

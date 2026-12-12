@@ -15,8 +15,26 @@ export const CATEGORIES = [
 ].map((c) => ({ volumeLabel: "Vol.", ...c }));
 
 export const DEFAULT_CATEGORY = "manga";
-export const getCategory = (id) => CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[0];
-export const isCategoryId = (id) => CATEGORIES.some((c) => c.id === id);
+
+// Coleções gerais: categorias criadas pelo próprio usuário (até 5, ids fixos g1..g5). Como mangá/HQ, cada item pode ser
+// único ou ter volumes, até misturados. Só o dono vê: não têm catálogo, sugestão nem aparecem no perfil público.
+export const MAX_GENERAL = 5;
+export const MAX_GENERAL_TITLE = 40;
+export const GENERAL_IDS = Array.from({ length: MAX_GENERAL }, (_, i) => `g${i + 1}`);
+export const isGeneralId = (id) => GENERAL_IDS.includes(id);
+export const isGeneral = (idOrCollection) => isGeneralId(typeof idOrCollection === "string" ? idOrCollection : idOrCollection?.category);
+
+let generalTitles = {}; // id -> nome, preenchido pelo GeneralProvider ao carregar as coleções do usuário
+export function setGenerals(list) {
+  generalTitles = Object.fromEntries(list.map((g) => [g.id, g.title]));
+}
+const generalCategory = (id) => ({ id, label: generalTitles[id] ?? "Coleção", singular: "item", icon: "🗂️", collections: true, catalog: false, general: true, volumeLabel: "Vol." });
+export const generalCategories = () => GENERAL_IDS.filter((id) => id in generalTitles).map(generalCategory);
+
+export const getCategory = (id) => CATEGORIES.find((c) => c.id === id) ?? (isGeneralId(id) ? generalCategory(id) : CATEGORIES[0]);
+export const isCategoryId = (id) => CATEGORIES.some((c) => c.id === id) || isGeneralId(id);
+/** Categorias com catálogo global (as coleções gerais não têm). */
+export const isCatalogCategory = (id) => CATEGORIES.some((c) => c.id === id);
 
 /** Categoria de um documento da biblioteca (os antigos não têm o campo: são mangás). */
 export const categoryOf = (collection) => (isCategoryId(collection?.category) ? collection.category : DEFAULT_CATEGORY);
