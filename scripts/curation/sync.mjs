@@ -54,10 +54,17 @@ if (!flag("local")) {
     ids.push(doc.id);
   }
   // Denúncias resolvidas são guardadas por no máximo 30 dias (o painel admin também apaga as vencidas ao abrir).
-  const cutoff = new Date(Date.now() - RESOLVED_RETENTION_DAYS * 86400000);
-  const old = await db.collection("reports").where("status", "==", "resolved").where("resolvedAt", "<=", cutoff).get();
-  for (const doc of old.docs) await doc.ref.delete();
-  console.log(`${old.size} denúncia(s) resolvida(s) com mais de ${RESOLVED_RETENTION_DAYS} dias apagadas.`);
+  // Só filtra por "status" no Firestore (uma consulta com status + data exigiria um índice composto) e confere a data aqui.
+  // É uma limpeza secundária: se falhar, avisa e segue, para nunca travar a curadoria do catálogo.
+  try {
+    const cutoff = Date.now() - RESOLVED_RETENTION_DAYS * 86400000;
+    const resolved = await db.collection("reports").where("status", "==", "resolved").get();
+    const old = resolved.docs.filter((d) => (d.data().resolvedAt?.toMillis?.() ?? Infinity) <= cutoff);
+    for (const doc of old) await doc.ref.delete();
+    console.log(`${old.length} denúncia(s) resolvida(s) com mais de ${RESOLVED_RETENTION_DAYS} dias apagadas.`);
+  } catch (error) {
+    console.warn(`Aviso: não foi possível limpar denúncias antigas (${error.message}).`);
+  }
   // Edições completas do admin: valem no lugar de qualquer curadoria anterior da mesma série.
   const editIds = [];
   for (const doc of (await db.collection("catalogEdits").where("status", "==", "pending").get()).docs) {
